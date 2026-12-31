@@ -19,6 +19,9 @@
  * It styles itself, like fx.js and incantui.js do, so game.css never has to
  * learn that these screens exist.
  */
+import { actor, actorsReady, drawActor } from './hd2d/actors.js';
+import { graphics } from './hd2d/prefs.js';
+import { faceHD } from './uikit.js';
 import { api } from './api.js';
 import { audio } from './audio.js';
 import * as sprites from './sprites.js';
@@ -790,7 +793,16 @@ export function petSprite(spriteKey, colour, frame = 0, { silhouette = false } =
 }
 
 /* A live canvas at `scale`, breathing unless the player asked us not to. */
+const PET_ART = { python: 'snake', velociraptor: 'raptor', stub: 'boar', barrow: 'beast', mimic: 'octopus' };
+/* The painted animal, breathing; the classic card where there is no painting. */
+function petHD(pet, scale, silhouette) {
+  const key = 'pet/' + (PET_ART[pet.id] || PET_ART[pet.pet] || pet.id || pet.pet || ''), a = graphics.hd && actorsReady() && actor(key); if (!a) return null;
+  const c = document.createElement('canvas'), w = PET_W * scale * 1.5, h = PET_H * scale * 1.7; c.width = w * 2; c.height = h * 2; c.style.width = `${w}px`; c.style.height = `${h}px`; const x = c.getContext('2d'), t0 = performance.now();
+  const paint = () => { x.clearRect(0, 0, c.width, c.height); if (silhouette) x.filter = 'brightness(0) opacity(.55)'; drawActor(x, key, w, h * 1.94, Math.min(h * 1.8, w * 1.86 * a.h / a.w), { time: (performance.now() - t0) / 1000, still: reducedMotion() }); x.filter = 'none'; };
+  paint(); if (!reducedMotion()) loop(c, 60, paint); return c;
+}
 function petCanvas(pet, scale = 2, { silhouette = false } = {}) {
+  const hd = petHD(pet, scale, silhouette); if (hd) return hd;
   const canvas = document.createElement('canvas');
   canvas.width = PET_W; canvas.height = PET_H;
   canvas.style.width = `${PET_W * scale}px`;
@@ -831,7 +843,6 @@ function shell(title, here, html) {
        data-pt-go="${s.key}">${s.label}</button>`).join('');
   HOST.panel(title, `
     <div class="pt-strip">
-      <button class="btn small" data-pt-back="1">◀ THE WORLD</button>
       ${nav}
     </div>
     ${html}`);
@@ -869,6 +880,7 @@ function modalActions(m, map) {
  * silently falls back to `scholar` — which would draw all six disciplines with
  * the same face. These are the nearest authored faces, picked so the six read
  * apart in a row at 24px. */
+const CLASS_HD = { analyst: 'cartographer', berserker: 'smith', archivist: 'scribe', warden: 'ranger', artificer: 'armorer', seer: 'oracle' };
 const CLASS_FACE = {
   analyst: 'cartographer',
   berserker: 'ranger',
@@ -879,6 +891,7 @@ const CLASS_FACE = {
 };
 
 function faceCanvas(kind, scale = 2) {
+  const hd = faceHD(CLASS_HD[kind] || 'scholar', '', '', 24 * scale * 1.35); if (hd) return hd;
   const img = sprites.portrait(CLASS_FACE[kind] || kind || 'scholar');
   const canvas = document.createElement('canvas');
   canvas.width = img.width; canvas.height = img.height;

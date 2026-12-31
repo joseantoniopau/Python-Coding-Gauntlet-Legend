@@ -62,6 +62,9 @@ classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
 - **Interrupts.** An enemy spell is a small piece of Python with a hole in it.
   Fill the hole before the clock runs out and the spell breaks. Type it and it
   goes back. The clock can be turned off in the menu.
+- **Retreat, not a free exit.** You can run from a fight once, then not again
+  until you have won two. If a fight has beaten you after honest tries, you can
+  yield for a tenth of your gold. Practice sessions can always be left.
 - **Elements.** Fire and Cold, Poison and Brute, Lightning and Void oppose each
   other. Weapon, matching gear, spells and companions all sit on that wheel, and
   crossing two of them sets off a reaction.

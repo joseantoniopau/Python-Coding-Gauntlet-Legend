@@ -38,11 +38,14 @@ import * as finaleui from './finaleui.js';
 import * as stage from './storystage.js';
 import { portraitHD, folkKey } from './hd2d/scene.js';
 import * as tutor from './tutor.js';
-import { formatProse } from './markup.js';
+import { formatProse, reflow } from './markup.js';
 import * as learningui from './learningui.js';
 import { createDraftWriter } from './drafts.js';
 import * as traceui from './traceui.js';
 import { actorsReady, actor, drawActor, heroPose } from './hd2d/actors.js';
+import { paintRail, style as menuStyle } from './menuui.js';
+import { paintGear, unseen } from './gearui.js';
+import { loadGear, loadIcons, itemArt } from './hd2d/wardrobe.js';
 import { battleWipe } from './hd2d/wipe.js';
 import { SkirmishUI, worthHtml } from './skirmishui.js';
 
@@ -442,6 +445,9 @@ function armFocusGuard() {
  * `guard` is off for the RUN button, which hands the caret back mid-typing. */
 function focusEditor({ keepSelection = false, guard = true } = {}) {
   clearTimeout(G.focusTimer);
+  // A line-by-line fight has its own box, and it is owed the caret just as much.
+  if (G.skirmish && G.screen === 'battle') { G.focusTimer = setTimeout(() => G.skirmish && G.skirmish.focus(), Date.now() - (G.lastChromeKey || 0) < FOCUS_QUIET_MS ? FOCUS_QUIET_MS : 0); return; }
+  if (G.puzzle && G.screen === 'battle') { const quiet = Date.now() - (G.lastChromeKey || 0) < FOCUS_QUIET_MS; G.focusTimer = setTimeout(focusPuzzle, quiet ? FOCUS_QUIET_MS : 0); return; }
   if (!editorIsLive()) return;
   if (Date.now() - (G.lastChromeKey || 0) < FOCUS_QUIET_MS) {
     G.focusTimer = setTimeout(() => focusEditor({ keepSelection, guard }), FOCUS_QUIET_MS);
@@ -452,10 +458,23 @@ function focusEditor({ keepSelection = false, guard = true } = {}) {
   if (guard) armFocusGuard(); else disarmFocusGuard();
 }
 
+/* A puzzle with a box to fill opens with the caret in it. Enter moves to the
+ * next empty one, and answers when there is nothing left to fill. */
+const puzzleBoxes = () => [...$('#puzzle-host').querySelectorAll('input[type=text],input:not([type]),textarea')].filter(n => n.offsetParent && !n.disabled);
+function focusPuzzle() {
+  if (!G.puzzle || $('#modal-bg').classList.contains('show') || $('#dialogue').classList.contains('show') || $('#puzzle-host').contains(document.activeElement)) return;
+  const n = puzzleBoxes().find(b => !b.value) || puzzleBoxes()[0]; if (n) n.focus({ preventScroll: true });
+}
+$('#puzzle-host').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.defaultPrevented || !G.puzzle || e.target.tagName !== 'INPUT' || e.isComposing) return;
+  e.preventDefault(); const next = puzzleBoxes().find(b => !b.value && b !== e.target);
+  if (next) next.focus(); else if (!$('#btn-submit').disabled) $('#btn-submit').click();
+});
+
 function releaseEditor() {
   disarmFocusGuard();
   const node = document.activeElement;
-  if (node && node.classList && node.classList.contains('editor-input')) node.blur();
+  if (node && ((node.classList && node.classList.contains('editor-input')) || (node.closest && node.closest('.sk')))) node.blur();
 }
 
 function fmtTime(seconds) {
@@ -477,7 +496,8 @@ function show(screen) {
    * every screen change goes through. Idempotent, and free when there are none.
    * The transform goes with them: a shake frozen mid-throw by a screen change
    * leaves the world canvas permanently three pixels to the left. */
-  if (graphics.hd) stage.warmStory().catch(() => {});   // cached after the first ask
+  document.body.classList.toggle('in-fight', screen === 'battle' && !!G.encounter && G.encounter.mode !== 'interview');
+  if (graphics.hd) { loadIcons(); stage.warmStory().catch(() => {}); }   // cached after the first ask
   if (screen === 'battle' && G.screen === 'world' && G.overworld && !(G.state && G.state.settings.reduced_motion)) {
     const o = G.overworld; try { o.draw(); battleWipe(o.hd && o.hd.active ? o.hd.cv : o.canvas, { boss: !!(G.encounter && G.encounter.enemy && G.encounter.enemy.boss) }); } catch (e) { /* cut */ }
   }
@@ -591,7 +611,10 @@ function fitBattleStage() {
   if (hdStage && !screen.classList.contains('coding-focus')) {
     const fighting = screen.dataset.encounterLayout === 'skirmish';
     const hudN = $('#combat-hud'), hh = hudN && hudN.classList.contains('on') ? hudN.offsetHeight : 0;
-    const h = Math.round(Math.max(210, Math.min(sh * (fighting ? 0.5 : 0.52), sh - (fighting ? 330 : hh + 236))));
+    // Where the answer is a set of choices or a row of boxes, the answer is what
+    // has to be on the screen. The picture gives way to it.
+    const asked = /^(mcq|puzzle)$/.test(screen.dataset.encounterLayout);
+    const h = Math.round(asked ? Math.max(200, Math.min(sh * 0.36, sh - hh - 400)) : Math.max(210, Math.min(sh * (fighting ? 0.5 : 0.52), sh - (fighting ? 330 : hh + 236))));
     $('#battle-top').style.height = `${h}px`;
     stage.style.width = '100%'; stage.style.height = `${h - 3}px`;
     stage.dataset.focus = String(Math.min(0.62, 1 - Math.max(400, sw * 0.40) / sw));
@@ -814,6 +837,7 @@ function applySettings() {
   document.body.classList.toggle('reduced-motion', !!s.reduced_motion);
   document.body.classList.toggle('high-contrast', !!s.high_contrast);
   document.documentElement.style.setProperty('--scale', s.text_scale || 1);
+  document.documentElement.style.setProperty('--scale-panel', (s.text_scale || 1) * 1.24);
   /* setEnabled(false) calls silence(), which clears `current` and tears the
    * recording down; setEnabled(true) used to restart nothing, so switching
    * Audio off and on again left the game mute until the next screen change
@@ -1487,6 +1511,7 @@ function enterBattle(payload) {
   partyui.beginEncounter();
   if (G.lastRoom && payload.interview && payload.enemy) payload.enemy.name = G.lastRoom.who.name;
   G.encounter = payload;
+  G.fightOver = false;
   G.problem = payload.problem;
   G.explainBox = null;
   const recovery=payload.mode!=='interview' && !G.state?.run_open ? drafts.recover({problem_id:payload.problem.id,encounter_started_at:payload.encounter.started_at}) : null;
@@ -1505,7 +1530,7 @@ function enterBattle(payload) {
 
   const p = payload.problem;
   $('#problem-title').textContent = p.title;
-  $('#problem-statement').innerHTML = markdownish(p.problem_statement);
+  $('#problem-statement').innerHTML = markdownish(reflow(p.problem_statement));
 
   const meta = $('#problem-meta');
   meta.innerHTML = '';
@@ -1605,6 +1630,7 @@ function enterBattle(payload) {
     || (payload.region || {}).id || currentRegion().id;
 
   startTimer();
+  paintRetreat();
   // The alarm BEFORE the strip, so a player who walked into this fight already
   // hurt is told on the frame the fight appears rather than one cast later.
   noteAlarm(payload.alarm);
@@ -3278,6 +3304,12 @@ function paintTrials(body, report) {
  * rarity — not a tinted glyph. Epic and above animate. */
 function itemIcon(item, size = 48) {
   const canvas = document.createElement('canvas');
+  const hd = graphics.hd ? itemArt(item) : null;
+  if (hd) {
+    const n = Math.round(size * Math.min(3, (window.devicePixelRatio || 1) * 1.5)), x = canvas.getContext('2d'), [sx, sy, w, h] = hd.r; canvas.width = canvas.height = n; canvas.style.width = canvas.style.height = size + 'px';
+    const c2 = canvas.getContext('2d') || x, a = hd.tilt || 0, c = Math.cos(a), s = Math.sin(a), k = n * .94 / Math.max(w * c + h * s, w * s + h * c);
+    c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high'; c2.translate(n / 2, n / 2); c2.rotate(a); c2.drawImage(hd.sheet, sx, sy, w, h, -w * k / 2, -h * k / 2, w * k, h * k); return canvas;
+  }
   /* A forged blade is drawn from a different table at a different size —
    * lootart.drawItem routes it there on its own, and a 24-pixel canvas would
    * clip the top quarter off every rung above five. */
@@ -3759,6 +3791,7 @@ async function showResult(result) {
   const choiceEncounter = !!G.mcq;
   const puzzleEncounter = !!G.puzzle;
   G.lastResult = result;
+  G.fightOver = !!(result.solved || result.death);
   G.declared = null;
   clearInterval(G.timer);
   await refresh();
@@ -4024,7 +4057,7 @@ async function showResult(result) {
         ? '<button class="btn primary" id="r-retry">TRY AGAIN</button>' : ''}
       ${result.training_camp && !result.solved
         ? '<button class="btn good" id="r-camp">GO TO TRAINING CAMP</button>' : ''}
-      <button class="btn" id="r-world">RETURN TO THE WORLD</button>
+      <button class="btn" id="r-world">${result.solved || result.interview_next ? 'RETURN TO THE WORLD' : 'RETREAT'}</button>
     </div>`;
 
   const m = modal(html, { wide: true });
@@ -4073,11 +4106,14 @@ async function showResult(result) {
     else G.editor.focus();
   });
   bind('r-world', () => {
+    // Losing a round is not a way out of the fight.
+    if (!result.solved && !result.death && G.encounter && G.encounter.mode !== 'interview') { closeModal(); void leaveFight(); return; }
     closeModal();
     afterReport(() => { returnToWorld(); playStoryQueue(); });
   });
   bind('r-camp', () => {
     closeModal();
+    api.retreat({ camp: true }).catch(() => {});
     const camp = result.training_camp;
     loadRegion(camp.region);
     // Every other travel path moves the server too; without this the camp visit
@@ -4307,11 +4343,25 @@ $('#btn-reset').onclick = () => {
   if (G.puzzle && G.problem) { renderPuzzle(G.problem); return; }
   if (G.problem) { G.editor.reset(G.problem.starter_code || ''); drafts.changed(); }
 };
-$('#btn-flee').onclick = () => {
-  say('RETREAT', ['Nothing is lost. The pattern stays in your schedule and will '
-    + 'return when it is due.'], 'scholar');
-  returnToWorld();
-};
+/* WALKING OUT. The server owns the rule (engine.retreat); this asks, says what
+ * it costs before it is paid, and leaves only when it is told it may. */
+function paintRetreat() {
+  const b = $('#btn-flee'), r = (G.state && G.state.retreat) || {}, ordinary = G.encounter && G.encounter.mode === 'adventure' && !G.encounter.encounter?.practice_id && !G.incant;
+  const n = ordinary ? Number(r.fights_left) || 0 : 0; b.textContent = n ? `RETREAT IN ${n} ${n === 1 ? 'WIN' : 'WINS'}` : 'RETREAT'; b.classList.toggle('spent', !!n);
+}
+async function leaveFight() {
+  if (G.fightOver || !G.encounter || G.encounter.mode === 'interview' || G.incant || G.repo) { returnToWorld(); return; }
+  const back = closeModal;
+  let v; try { v = (await api.retreat({ ask: true })).retreat; } catch (e) { toast('CANNOT RETREAT', e.message, 'red'); return; }
+  G.state.retreat = v; paintRetreat();
+  const go = async (how) => { await drafts.flush(); const r = await api.retreat(how).catch(e => ({ error: e.message, message: e.message })); if (r.error) { closeModal(); toast('CANNOT RETREAT', r.message || r.error, 'red'); return; } closeModal(); await refresh(); returnToWorld(); if (r.message) toast(r.yielded ? 'YOU YIELD' : 'YOU GET CLEAR', r.message, r.yielded ? 'red' : ''); };
+  if (v.free) { await go({}); return; }
+  const m = modal(v.ready
+    ? `<h2>RETREAT?</h2><p>You get away clean. After this you cannot retreat again until you have won <b>${v.cooldown} fights</b>.</p><div class="actions"><button class="btn danger" id="rt-go">RETREAT</button><button class="btn primary" id="rt-no">KEEP FIGHTING</button></div>`
+    : `<h2>NO WAY OUT YET</h2><p>You ran from a fight not long ago. Win <b>${v.fights_left} more</b> and you can again.</p>${v.can_yield ? `<p>You have fought hard here, so you may yield instead. It costs <b>${v.yield_gold} gold</b> and your streak.</p>` : '<p>If this one truly beats you, a way to yield opens after a few honest tries.</p>'}<div class="actions"><button class="btn primary" id="rt-no">KEEP FIGHTING</button>${v.can_yield ? '<button class="btn danger" id="rt-yield">YIELD</button>' : ''}</div>`);
+  m.querySelector('#rt-no').onclick = back; const a = m.querySelector('#rt-go'), y = m.querySelector('#rt-yield'); if (a) a.onclick = () => go({}); if (y) y.onclick = () => go({ give_up: true });
+}
+$('#btn-flee').onclick = () => { void leaveFight(); };
 
 /* ---------------- incantation combat ---------------- */
 
@@ -5476,6 +5526,8 @@ function panel(title, html) {
   // Overwriting #panel-body tears a mounted child panel out of the document
   // without telling it, so it is told first. Every panel goes through here.
   destroyChild();
+  $('#panel-body').classList.remove('flush');
+  $('#panel-body').scrollTop = 0;
   $('#panel-body').innerHTML = `<h2 class="pixel" style="color:var(--gold);
     font-size:15px;margin:0 0 16px">${title}</h2>${html}`;
   show('panel');
@@ -6322,185 +6374,22 @@ async function paintAppearance(){
   };
 }
 
+/* GEAR lives in gearui.js. This hands it the state and the server calls. */
 function paintCharacter() {
-  const lo = G.state.loadout;
-  const rar = lo.rarities;
-
-  const slots = lo.slots.map(slot => {
-    const item = lo.equipped[slot];
-    return `<div class="slot ${item ? '' : 'empty'}" data-slot="${slot}">
-      <span class="sl">${slot.toUpperCase()}</span>
-      <span class="si" style="color:${item ? item.rarity_colour : ''}">
-        ${item ? item.name : 'empty'}</span>
-      ${item ? `<span class="small muted">${item.effect_text.join(' · ')}</span>` : ''}
-    </div>`;
-  }).join('');
-
-  // The server already clamps `points` to what is unspent, so the extra steps
-  // cost nothing but save a round trip and a full repaint per point.
-  const spend = lo.unspent_points || 0;
-  const attrs = Object.entries(lo.attribute_info).map(([key, info]) =>
-    `<div class="attr-row">
-      <span class="an" style="color:${info.colour}">${info.label.toUpperCase()}</span>
-      <span class="av">${lo.attributes[key] || 0}</span>
-      ${spend > 0
-        ? `<button class="btn small" data-attr="${key}" data-points="1">+1</button>` : ''}
-      ${spend >= 5
-        ? `<button class="btn small" data-attr="${key}" data-points="5">+5</button>` : ''}
-      ${spend > 1
-        ? `<button class="btn small" data-attr="${key}" data-points="${spend}">ALL ${spend}</button>` : ''}
-      <span class="ab">${info.blurb}</span>
-    </div>`).join('');
-
-  const inventory = lo.inventory.length
-    ? lo.inventory.map(item => `<div class="item-card rarity-${
-        String(item.rarity || 'common').toLowerCase()} ${item.equipped ? 'equipped' : ''}"
-        data-item="${item.id}">
-        <span class="item-art" data-art="${item.id}"></span>
-        <div class="grow">
-          <div class="in" style="color:${item.rarity_colour}">${item.name}
-            <span class="muted">· ${rar[item.rarity].label} · ${item.slot}</span>
-            ${item.equipped ? '<span style="color:var(--green)"> ✔ WORN</span>' : ''}</div>
-          <div class="ie">${item.effect_text.join(' · ') || 'no effect'}</div>
-          <div class="if">${item.flavour}</div>
-        </div></div>`).join('')
-    : '<p class="small muted">Nothing yet. Clear encounters — every victory rolls for loot, '
-      + 'and bosses always drop something you can wear.</p>';
-
-  const sets = Object.entries(lo.sets).map(([id, spec]) => {
-    const active = (lo.active_sets || []).filter(a => a.id === id);
-    const pieces = active.length ? active[0].pieces : 0;
-    return `<div class="list-item">
-      <span class="t" style="color:${pieces ? 'var(--gold-hi)' : 'var(--ink-faint)'}">
-        ${spec.name.toUpperCase()} — ${pieces} piece(s)</span>
-      <span class="d">${spec.blurb}<br>
-      ${Object.entries(spec.bonuses).map(([n, eff]) =>
-        `<span style="color:${pieces >= n ? 'var(--green)' : 'var(--ink-faint)'}">
-          (${n}) ${Object.entries(eff).map(([k, v]) => k.replace(/_/g, ' ')).join(', ')}
-        </span>`).join(' · ')}</span></div>`;
-  }).join('');
-
-  const secrets = lo.secrets.map(sec => `<div class="list-item">
-    <span class="t" style="color:${sec.found ? 'var(--gold-hi)' : 'var(--ink-faint)'}">
-      ${sec.found ? '★ ' + sec.name.toUpperCase() : '??? — UNDISCOVERED'}</span>
-    <span class="d">${sec.found ? sec.condition : sec.hint}</span></div>`).join('');
-
-  panel('GEAR &amp; BUILD', `
-    ${lo.unspent_points ? `<div class="frame" style="padding:12px;margin-bottom:12px;
-      border-color:var(--gold)">
-      <span class="pixel" style="color:var(--gold-hi);font-size:11px">
-        ${lo.unspent_points} UNSPENT POINT(S)</span>
-      <p class="small muted" style="margin:6px 0 0">Spend them below. Points are permanent
-      until you pay the Armorer to unpick them.</p></div>` : ''}
-    <div class="grid2">
-      <div class="frame" style="padding:14px">
-        <div class="section-title">EQUIPPED${lo.build ? ' · ' + lo.builds[lo.build].name.toUpperCase() : ''}</div>
-        <div class="character-preview"><canvas id="character-cel" width="160" height="192" aria-label="Your character wearing current equipment"></canvas>
-          <p>Your current equipment.<br><span class="muted">Armor integrity and forged weapons appear on the character.</span></p></div>
-        <div id="appearance-picker" class="learning-card"></div>
-        <div class="slot-grid">${slots}</div>
-        <div class="section-title">YOUR BUILD DOES</div>
-        <p class="small" style="color:var(--green);line-height:1.8">
-          ${lo.effect_text.join('<br>') || 'Nothing yet — equip something.'}</p>
-        <p class="small muted">Every one of these changes the economics of a fight.
-        None of them writes a line of Python for you, and none survive into
-        Timed Practical Mode.</p>
-      </div>
-      <div class="frame" style="padding:14px">
-        <div class="section-title">ATTRIBUTES</div>
-        ${attrs}
-        <div class="actions">
-          <button class="btn small" id="ch-respec">RESPEC AT THE ARMORER</button>
-        </div>
-      </div>
-    </div>
-    <div id="forge-panel-host" style="margin-top:12px"></div>
-    <div class="frame" style="padding:14px;margin-top:12px">
-      <div class="section-title">INVENTORY (${lo.inventory.length})</div>
-      ${inventory}
-    </div>
-    <div class="grid2" style="margin-top:12px">
-      <div class="frame" style="padding:14px">
-        <div class="section-title">SET BONUSES</div>${sets}
-      </div>
-      <div class="frame" style="padding:14px">
-        <div class="section-title">SECRETS ${lo.secrets.filter(x => x.found).length}/${lo.secrets.length}</div>
-        ${secrets}
-      </div>
-    </div>`);
-  // The blade, its rung, its technique, the bag and the next rung's cost. It
-  // reads directly under what you are wearing, because "what am I carrying" and
-  // "what am I working toward" are one question and this feature only means
-  // anything if the answer to the second one is visible without a click.
-  const forgeHost = $('#forge-panel-host');
-  if (forgeHost) { forgePanel(forgeHost); offerLessons('the_forge'); }
-  void paintAppearance();
-  const portrait = $('#character-cel');
-  if (portrait) {
-    const ctx = portrait.getContext('2d'); ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(combatFrame('ready', 0, G.state.hero || {}, (G.state.hero || {})._gear), 0, 0, 160, 192);
-  }
-
-  // The art placeholders are filled after the panel exists, so each card gets a
-  // live canvas rather than a data URL baked into the HTML string.
-  const byId = Object.create(null);
-  for (const item of lo.inventory) byId[item.id] = item;
-  document.querySelectorAll('[data-art]').forEach(slot => {
-    const item = byId[slot.dataset.art];
-    if (item) slot.appendChild(itemIcon(item, 40));
-  });
-
-  document.querySelectorAll('[data-item]').forEach(node => {
-    node.onclick = async () => {
-      let r;
-      try {
-        r = await api.equip(node.dataset.item);
-      } catch (e) { toast('CANNOT EQUIP', e.message, 'red'); return; }
-      if (r.error) { toast('CANNOT EQUIP', r.error, 'red'); return; }
-      audio.sfx('unlock');
-      // Boots are the answer to a hazard, so what the region costs to walk
-      // across has just changed. Drop the cached reading rather than showing
-      // the player a stale "nothing on your feet answers it".
-      G.regionElement = null;
-      await refresh();
-      paintCharacter();
-      offerLessons('gear');
-    };
-  });
-  document.querySelectorAll('[data-slot]').forEach(node => {
-    node.onclick = async () => {
-      if (!lo.equipped[node.dataset.slot]) return;
-      try {
-        await api.unequip(node.dataset.slot);
-      } catch (e) { toast('CANNOT UNEQUIP', e.message, 'red'); return; }
-      audio.sfx('select');
-      G.regionElement = null;
-      await refresh();
-      paintCharacter();
-    };
-  });
-  document.querySelectorAll('[data-attr]').forEach(node => {
-    node.onclick = async () => {
-      const points = Number(node.dataset.points) || 1;
-      try {
-        const r = await api.allocate(node.dataset.attr, points);
-        if (r.error) { toast('CANNOT ALLOCATE', r.error, 'red'); return; }
-      } catch (e) { toast('CANNOT ALLOCATE', e.message, 'red'); return; }
-      audio.sfx('levelup');
-      await refresh();
-      paintCharacter();
-    };
-  });
-  $('#ch-respec').onclick = async () => {
-    let r;
-    try {
-      r = await api.respec();
-    } catch (e) { toast('THE ARMORER DECLINES', e.message, 'red'); return; }
-    if (r.error) { toast('THE ARMORER DECLINES', r.error, 'red'); return; }
-    toast('RESPEC', `${r.points} points returned for ${r.cost} gold.`, 'green');
-    await refresh();
-    paintCharacter();
+  destroyChild(); const host = $('#panel-body'); host.classList.add('flush'); show('panel');
+  const call = async (what, fn, sound) => {
+    try { const r = await fn(); if (r && r.error) { toast(what, r.message || r.error, 'red'); return false; } if (sound) audio.sfx(sound); G.regionElement = null; await refresh(); return r || true; } catch (e) { toast(what, e.message, 'red'); return false; }
   };
+  paintGear(host, {
+    state: () => G.state, icon: itemIcon, sfx: (n) => audio.sfx(n), classic: () => combatFrame('ready', 0, G.state.hero || {}, (G.state.hero || {})._gear),
+    equip: async (id) => { const ok = await call('CANNOT WEAR THAT', () => api.equip(id), 'unlock'); if (ok) offerLessons('gear'); return ok; },
+    unequip: (slot) => call('CANNOT TAKE THAT OFF', () => api.unequip(slot), 'select'),
+    use: (id) => call('CANNOT USE THAT', () => api.consumable(id), 'pickup'),
+    allocate: (k, n) => call('CANNOT SPEND THAT', () => api.allocate(k, n), 'levelup'),
+    respec: async () => { const r = await call('THE ARMORER DECLINES', () => api.respec(), 'select'); if (r) toast('POINTS RETURNED', `${r.points} points back, for ${r.cost} gold.`, 'green'); return !!r; },
+    forge: (body) => { forgePanel(body); offerLessons('the_forge'); },
+    colours: (box) => { box.id = 'appearance-picker'; void paintAppearance(); },
+  });
 }
 
 /* ======================================================================
@@ -7029,6 +6918,10 @@ function showLootDrop(drop) {
   if (!drop || drop.kind === 'consumable') return;
   const host = document.createElement('div');
   host.className = 'loot-drop-stage';
+  if (graphics.hd && itemArt(drop)) {
+    host.className += ' hd'; host.style.setProperty('--c', drop.rarity_colour || '#e8c88c'); host.appendChild(itemIcon(drop, 132));
+    const at = $('#modal') && $('#modal').querySelector('.loot-anchor'); if (at) at.appendChild(host); return;
+  }
   const canvas = document.createElement('canvas');
   /* NOT the battle stage, and deliberately not moved with it. This is a modal
    * of its own — lootart.drawLootDrop composes into 192x128 with the item at
@@ -7100,12 +6993,17 @@ function lootHtml(drop) {
           ${drop.auto_equipped ? '<span style="color:var(--green)"> ✔ EQUIPPED</span>' : ''}</div>
         <div class="ie">${drop.effect_text.join(' · ')}</div>
         <div class="if">${drop.flavour}</div>
-      </div></div>`;
+      </div>${drop.auto_equipped || !drop.id ? '' : `<button class="btn primary" data-wear="${drop.id}">WEAR IT</button>`}</div>`;
 }
+/* The report is where a drop is met, so it can be put on from there. */
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-wear]'); if (!b) return; b.disabled = true;
+  try { const r = await api.equip(b.dataset.wear); if (r.error) { b.disabled = false; toast('CANNOT WEAR THAT', r.message || r.error, 'red'); return; } b.textContent = 'WORN'; audio.sfx('unlock'); await refresh(); } catch (err) { b.disabled = false; toast('CANNOT WEAR THAT', err.message, 'red'); }
+});
 
 function paintSettings() {
   const s = G.state.settings;
-  panel('MENU', `
+  panel('SETTINGS', `
     <div class="grid2">
       <div class="frame" style="padding:14px">
         <div class="section-title">ACCESSIBILITY</div>
@@ -8110,7 +8008,7 @@ const LEDGER = [
     blurb: 'A measured run. Nothing is taught while it is running.' },
   { id: 'seed', label: 'THIS WORLD',
     blurb: 'The shareable world code, and the ground under it.' },
-  { id: 'settings', label: 'MENU',
+  { id: 'settings', label: 'SETTINGS',
     blurb: 'Audio, accessibility, the sandbox, and your history.' },
   { id: 'town', label: 'THE TOWN SQUARE',
     blurb: 'The Mender, the smith, the shelf, and the assayer with her trials.' },
@@ -8254,27 +8152,23 @@ function paintLedger() {
     rollcall: 'twenty-five names',
     finale: 'sixteen beats and a freeze frame',
   };
-  panel('THE LEDGER', `
-    <p class="small muted">Everything this game keeps about you, and every door
-    that is not one of the five on the bar.</p>
-    <div id="transfer-card" class="frame" style="margin:14px 0;padding:16px">
+  panel('WHAT TO DO NEXT', `
+    <div id="ledger-todo"></div>
+    <div id="transfer-card" class="frame" style="margin:16px 0;padding:16px">
       <div class="section-title">TRANSFER READINESS</div>
       <p class="small muted">reading the hold-out…</p>
     </div>
+    <div class="frame" style="padding:14px;margin-top:12px">
+      <div class="section-title">AROUND YOU</div>
+      ${worldLayerHtml()}
+    </div>
+    <h3 class="section-title" style="margin-top:20px">EVERY DOOR</h3>
     <div class="grid2">
       ${LEDGER.map(item => `<div class="list-item" data-ledger="${item.id}">
         <span class="t">${item.label}</span>
         <span class="d">${item.blurb}<br>
           <span class="muted small">${facts[item.id] || ''}</span></span>
       </div>`).join('')}
-    </div>
-    <div class="frame" style="padding:14px;margin-top:12px">
-      <div class="section-title">THE WORLD LAYER</div>
-      ${worldLayerHtml()}
-    </div>
-    <div class="frame" style="padding:14px;margin-top:12px">
-      <div class="section-title">WHAT NEXT</div>
-      <div id="ledger-todo"></div>
     </div>`);
   document.querySelectorAll('[data-ledger]').forEach(n => {
     n.onclick = () => go(n.dataset.ledger);
@@ -8371,8 +8265,15 @@ function openInterior(id) {
   return true;
 }
 
+function railNow() {
+  if (G.screen !== 'panel') return; const s = G.state || {}, art = graphics.hd ? `url(/art/hd/${currentRegion().id}.webp)` : 'none'; $('#screen-panel').style.setProperty('--menu-art', art);
+  paintRail($('#menu-rail'), G.menu, go, { character: unseen(s) || (s.unspent_points || 0), quests: ((s.quests || {}).counts || {}).ready || 0 });
+}
 function go(id) {
   audio.resume();
+  /* THE BAR IS NOT A BACK DOOR. Every one of these used to walk straight out of
+   * a fight, which made the RETREAT button decoration. */
+  if (G.screen === 'battle' && !G.fightOver && G.encounter && G.encounter.mode !== 'interview' && !G.incant && !G.repo) { audio.sfx('miss'); toast('YOU ARE IN A FIGHT', 'Finish it, or retreat.', ''); return; }
   audio.sfx('select');
   if (id !== 'world') openInterior(id);
   const open = SCREENS[id];
@@ -8380,7 +8281,8 @@ function go(id) {
   if (id === 'world') { open(); return; }
   // Every panel reads G.state, so every panel gets a fresh one first. A failed
   // read has already said so out loud and left the last state in place.
-  refresh().then(() => open())
+  G.menu = id;
+  refresh().then(() => open()).then(() => railNow())
     .catch((e) => toast('THAT PANEL WILL NOT OPEN', e.message, 'red'));
 }
 
@@ -8398,7 +8300,7 @@ const NAV = [
   { id: 'map', label: 'MAP' },
   { id: 'party', label: 'PARTY' },
   { id: 'character', label: 'GEAR', pip: true },
-  { id: 'ledger', label: '☰ LEDGER' },
+  { id: 'ledger', label: '☰ MENU' },
 ];
 
 function buildNav() {
@@ -8421,6 +8323,7 @@ function buildNav() {
 }
 
 buildNav();
+menuStyle();
 
 window.addEventListener('keydown', (e) => {
   // A key aimed at the chrome rather than at a field. focusEditor() waits these
@@ -8429,14 +8332,21 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') {
     G.lastChromeKey = Date.now();
   }
-  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  if (/^(TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.target.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(e.target.type))) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (G.mcq && G.screen === 'battle' && /^[1-9]$/.test(e.key) && !document.querySelector('#modal-bg.show,#dialogue.show')) {
+    const c = document.querySelectorAll('#mcq-choices .answer-choice')[e.key - 1]; if (c && !c.disabled) { e.preventDefault(); c.click(); } return;
+  }
   if (e.key === 'n' && G.screen === 'world') startNext();
   if (e.key === 'f' && G.screen === 'world') searchHere();
+  const hadOverlay = !!document.querySelector('#modal-bg.show,#dialogue.show,.story-layer');
   if (e.key === 'Escape' && !G.modalLocked) {
-    closeModal();
-    $('#dialogue').classList.remove('show');
+    if ($('#modal-bg').classList.contains('show')) closeModal();
+    // Skipping a speech ends it properly, so whatever was waiting on it still runs.
+    if ($('#dialogue').classList.contains('show')) { G.dialogueQueue = []; advanceDialogue(); }
   }
-  if (e.key === ' ' && $('#dialogue').classList.contains('show')) {
+  if (e.key === 'Escape' && G.screen === 'panel' && !G.modalLocked && !hadOverlay) { go('world'); return; }
+  if ((e.key === ' ' || (e.key === 'Enter' && G.screen !== 'world')) && $('#dialogue').classList.contains('show')) {
     e.preventDefault(); advanceDialogue();
   }
 });
@@ -8914,7 +8824,9 @@ function leaveTitle() {
     document.body.classList.remove('titling');
     layer.classList.remove('fading');
     if (G.title) { G.title.destroy(); G.title = null; }
-    if (G.overworld) { G.overworld.resize(); G.overworld.start(); }
+    // Only if the world is what is behind the title: a resumed fight is not, and
+    // a world running under it takes SPACE and the arrows out of the answer box.
+    if (G.overworld) { G.overworld.resize(); if (G.screen === 'world') G.overworld.start(); }
     const region = currentRegion();
     audio.play(region.music || 'overworld');
   }, 520);

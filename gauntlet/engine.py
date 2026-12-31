@@ -503,6 +503,8 @@ DEFAULT_STATE = {
     "recent_ids": [],
     "attributes": {"LOGIC": 0, "FOCUS": 0, "VIGOR": 0, "INSIGHT": 0, "HASTE": 0},
     "unspent_points": 0,
+    # Fights still to win before the player may walk out of one again.
+    "retreat": {"fights_left": 0, "used": 0},
     "build": "",
     "inventory": [],
     "equipped": {},
@@ -1152,12 +1154,12 @@ class Game:
             item = _item(item_id, save_seed=seed)
             if item:
                 equipped[slot] = item.to_dict()
-        owned = []
+        owned, worn_ids = [], set(self.state["equipped"].values())
         for item_id in self.state["inventory"]:
             item = _item(item_id, save_seed=seed)
             if item:
                 owned.append({**item.to_dict(),
-                              "equipped": self.state["equipped"].get(item.slot) == item.id})
+                              "equipped": item.id in worn_ids})
         consumables = [
             {"id": key, "count": count, **items.CONSUMABLES[key]}
             for key, count in self.state["consumables"].items()
@@ -2532,6 +2534,7 @@ class Game:
             # on the encounter so a reload does not lose them, and echoing
             # several kilobytes of source on every state refresh is not what
             # this payload is for. `minirepo_view` is the door for the tree.
+            "retreat": self.retreat_view(),
             "active_encounter": ({**self.state["encounter"], "repo_files": {}}
                                  if (self.state.get("encounter") or {}).get("repo_id")
                                  else self.state.get("encounter")),
@@ -4888,6 +4891,13 @@ class Game:
             # right is not a guarantee. A quest, a dungeon room, a shrine, a
             # boss or a hand-typed problem id all end up in this method.
             return finalexam.refuse(finalexam.HOLDOUT)
+        # A fight left by reloading the page or by opening another one is still a
+        # fight that was left. It is not refused, because a lost connection is
+        # not cowardice, but it uses up the retreat.
+        left = self.encounter
+        if (left and self._costs_to_leave(left) and mode == config.MODE_ADVENTURE and self._has_fought(left)
+                and not (boss_id and left.boss_id == boss_id) and left.problem_id != problem_id):
+            self._retreat_state().update(fights_left=self.RETREAT_COOLDOWN)
         enc = Encounter(problem_id=problem_id, mode=mode, started_at=time.time(),
                         is_retest=is_retest, interval_days=interval_days,
                         boss_id=boss_id, interview_id=interview_id,
@@ -4909,6 +4919,79 @@ class Game:
         self.state["stats"]["encounters"] += 1
         self.save()
         return self._encounter_payload(problem, enc, reason=reason)
+
+    # -- walking out -------------------------------------------------------
+    #
+    # Leaving used to be free, at any moment, so a fight was never a thing you
+    # were in. Now one retreat is always there when you have not used it lately,
+    # and it comes back after RETREAT_COOLDOWN wins.
+    #
+    # NOBODY IS EVER LOCKED IN WITH A PROBLEM THEY CANNOT DO. With the retreat
+    # spent there is still a way out once the player has honestly struggled:
+    # yielding, which costs gold and the streak. The measured modes, a practice
+    # session and a Mini-Repo keep their own rules, because leaving those is
+    # putting work down rather than running from something.
+    RETREAT_COOLDOWN = 2
+    YIELD_AFTER = 3          # wrong lines, or failed casts counted double
+    YIELD_GOLD = 0.10
+
+    def _retreat_state(self) -> dict:
+        row = self.state.get("retreat")
+        if not isinstance(row, dict):
+            row = self.state["retreat"] = {"fights_left": 0, "used": 0}
+        row.setdefault("fights_left", 0)
+        row.setdefault("used", 0)
+        return row
+
+    @staticmethod
+    def _costs_to_leave(enc) -> bool:
+        return bool(enc and enc.mode == config.MODE_ADVENTURE and not enc.practice_id and not enc.repo_id
+                    and not enc.interview_id)
+
+    @staticmethod
+    def _struggle(enc) -> int:
+        return int((enc.skirmish or {}).get("missed", 0)) + 2 * int(enc.submits)
+
+    def _has_fought(self, enc) -> bool:
+        return bool(enc.submits or (enc.skirmish or {}).get("i") or (enc.skirmish or {}).get("missed"))
+
+    def retreat_view(self) -> dict:
+        enc, left = self.encounter, int(self._retreat_state()["fights_left"])
+        costs = self._costs_to_leave(enc)
+        return {"ready": left <= 0 or not costs, "fights_left": left if costs or not enc else 0, "cooldown": self.RETREAT_COOLDOWN,
+                "free": bool(enc and not costs),
+                "can_yield": bool(costs and left > 0 and self._struggle(enc) >= self.YIELD_AFTER),
+                "yield_gold": int(self.state["player"]["gold"] * self.YIELD_GOLD)}
+
+    def retreat(self, give_up: bool = False, camp: bool = False) -> dict:
+        """Leave the fight on screen. `give_up` is the costly way, for when the
+        ordinary one has not come back yet. `camp` is Training Camp calling the
+        player in after repeated failures, which is help and is never charged."""
+        enc, row, view = self.encounter, self._retreat_state(), self.retreat_view()
+        if camp and enc and self._costs_to_leave(enc) and enc.submits >= 2:
+            self._write_encounter(None)
+            self.save()
+            return {"ok": True, "free": True, "retreat": self.retreat_view(), "message": ""}
+        if not enc or view["free"]:
+            return {"ok": True, "free": True, "retreat": view, "message": ""}
+        gold = 0
+        if not view["ready"]:
+            if not give_up:
+                n = view["fights_left"]
+                return {"error": "retreat is spent", "retreat": view,
+                        "message": f"You ran from a fight not long ago. Win {n} more {'fight' if n == 1 else 'fights'} and you can again."}
+            if not view["can_yield"]:
+                return {"error": "not yet", "retreat": view, "message": "Try a few lines first. It has not beaten you yet."}
+            gold = view["yield_gold"]
+            self.state["player"]["gold"] -= gold
+            self.state["player"]["combo"] = 0
+        row["fights_left"] = self.RETREAT_COOLDOWN
+        row["used"] += 1
+        self._write_encounter(None)
+        self.save()
+        return {"ok": True, "gold": gold, "yielded": not view["ready"], "retreat": self.retreat_view(),
+                "message": ("You yield. It takes %d gold, and the streak goes with it." % gold if not view["ready"]
+                            else "You get clear. You cannot do that again until you have won %d fights." % self.RETREAT_COOLDOWN)}
 
     def _serve_rung(self, problem: Problem, enc: Encounter) -> int:
         """Which rung of the ramp this encounter is served at.
@@ -6674,6 +6757,8 @@ class Game:
         if plan and enc.practice_id == plan.get("id"):
             result["practice"] = practice.view(plan)
 
+        if solved and self._costs_to_leave(enc):
+            self._retreat_state()["fights_left"] = max(0, self._retreat_state()["fights_left"] - 1)
         if solved or enc.mode == config.MODE_INTERVIEW:
             self._write_encounter(None)
 

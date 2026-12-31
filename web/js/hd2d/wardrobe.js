@@ -9,6 +9,7 @@
  * that it was assembled. */
 import { wear } from './actors.js';
 const BASE = '/art/hd/';
+let icons = null, iconSheet = null;
 let meta = null, sheet = null, pending = null, worn = '', last = null;
 
 export function loadGear() {
@@ -19,6 +20,31 @@ export function loadGear() {
     new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + 'gear.webp'; }),
   ]).then(([m, i]) => { if (m && i) { meta = m; sheet = i; } if (meta && last) dress(last); return !!meta; });
   return pending;
+}
+/* The small things nobody wears on a figure: rings, charms, potions. */
+let iconPending = null;
+export function loadIcons() {
+  if (iconPending) return iconPending; if (typeof Image === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(false);
+  iconPending = Promise.all([Promise.resolve().then(() => fetch(BASE + 'icons.json')).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + 'icons.webp'; })]).then(([m, i]) => { if (m && i) { icons = m; iconSheet = i; } return !!icons; });
+  return iconPending;
+}
+const TRINKET = [[/scroll|slate|ledger|quill|tome|codex/, 'scroll'], [/lamp|lantern/, 'lantern'], [/gear|compass|chrono|frame|rivet|hour|whetstone/, 'gear'], [/dart|tine|thorn|tooth|claw|shard/, 'thorn'], [/trophy|sigil|coin|seal|key|plate|bar|tile|corner|medal/, 'trophy'], [/lens|probe|rod|monocle/, 'lens'], [/orb|relic|insight|oracle/, 'orb']];
+/** A picture of an item, as {sheet, r, tilt}: the piece itself where it is one
+ *  the figure can wear, so the bag shows what putting it on will look like. */
+export function itemArt(item) {
+  if (!item || !meta || !sheet) return null;
+  const id = `${item.id || ''} ${item.name || ''}`.toLowerCase(), rare = item.rarity, grade = GRADE[rare] || 0;
+  if (item.slot === 'weapon') {
+    const f = item.forge || null, line = Object.keys(LINE).find(k => id.includes(k) || (f && (f.line === k || f.weapon === k))), kind = line || (KIND[item.icon] ? item.icon : 'sword'), g = f && f.tier ? (f.tier >= 7 ? 2 : f.tier >= 4 ? 1 : 0) : grade, t = thing(`${kind}${g}`) || thing(`sword${g}`); return t && { sheet, r: t.r, tilt: Math.PI / 4 };
+  }
+  const part = { head: 'head', chest: 'body', hands: 'hands', feet: 'boots' }[item.slot];
+  if (part) { const pose = meta.poses['down/1'], p = pose && pose.parts, q = p && ((p[SUIT[rare] || 'base'] || p.base)[part] || p.base[part]); if (!q) return null; const cut = part === 'body' ? .72 : 1; return { sheet, r: [q[0], q[1], q[2], Math.round(q[3] * cut)] }; }
+  if (item.slot === 'offhand' && item.icon === 'shield' && !/lens/.test(id)) { const t = thing(`shield${grade}`); return t && { sheet, r: t.r }; }
+  if (!icons) return null;
+  const name = item.slot === 'use' ? (/stamina|vigour|health|heal|red/.test(id) ? 'red' : /scroll|probe/.test(id) ? 'scroll' : /whetstone/.test(id) ? 'gear' : /ward/.test(id) ? 'trophy' : 'blue')
+    : /^ring/.test(item.slot || '') ? (grade ? 'ruby' : 'sapphire') : (TRINKET.find(([re]) => re.test(id)) || [0, 'amulet'])[1];
+  return icons[name] && { sheet: iconSheet, r: icons[name] };
 }
 export const thing = (name) => (meta && meta.things[name]) || null;
 export const gearSheet = () => sheet;
@@ -49,11 +75,12 @@ export function outfit(look) {
   const plate = (tier.legendary || 0) > 0;
   const suit = (slot) => (plate ? 'legend' : SUIT[g[slot] && g[slot].rarity] || 'base');
   const names = ['Rusted', 'Honed', 'Tempered', 'Runed', 'Legendary', 'Mythic'];
-  const rung = Number.isFinite(w.rung) ? w.rung : Math.max(0, names.indexOf(String(w.name || '')));
-  const grade = rung >= 4 ? 2 : rung >= 2 ? 1 : 0, line = LINE[w.line] ? w.line : '';
+  const forged = Number.isFinite(w.rung), rung = forged ? w.rung : Math.max(0, names.indexOf(String(w.name || '')));
+  // A found weapon is graded by rarity, exactly as its picture in the bag is.
+  const grade = forged ? (rung >= 4 ? 2 : rung >= 2 ? 1 : 0) : [0, 1, 1, 2, 2, 2][rung] || 0, line = LINE[w.line] ? w.line : '';
   const kind = line || (KIND[o.weapon] ? o.weapon : 'sword');
   return { head: suit('head'), body: suit('chest'), hands: suit('hands'), boots: suit('feet'), kind, line, grade,
-    shield: o.shieldless || (LINE[kind] || KIND[kind]).two ? -1 : plate ? 2 : GRADE[g.offhand && g.offhand.rarity] || 0,
+    shield: o.shieldless || (LINE[kind] || KIND[kind]).two ? -1 : plate ? 2 : g.offhand && g.offhand.icon === 'shield' && !/lens/.test(g.offhand.id) ? GRADE[g.offhand.rarity] || 0 : -1,
     armed: o.weapon !== null && o.unarmed !== true,
     wear: { head: tier.helmet ?? 100, body: tier.chestplate ?? 100, hands: tier.gauntlets ?? 100, boots: tier.boots ?? 100, shield: tier.shield ?? 100 } };
 }

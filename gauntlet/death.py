@@ -163,6 +163,8 @@ ROLLED_BACK: dict = {
 # SURVIVES. The record. Not the game's to take, whatever happens in it.
 # --------------------------------------------------------------------------
 SURVIVES: dict = {
+    "retreat": "how recently you ran from a fight. Kept, so that dying is not a "
+               "way to get the retreat back early.",
     "skills": "MASTERY. the brief's own words: mastery moves only on graded "
               "evidence and is never removed by dying. this is the key that "
               "the whole rule is about.",

@@ -58,7 +58,7 @@ export class SkirmishUI {
   get foe() { return this.hooks.stage && this.hooks.stage(); }
 
   draw() {
-    const v = this.v, it = v.intent, draft = this.root.querySelector('.sk-type input')?.value || ''; if (v.you && this.hooks.vitals) this.hooks.vitals(v.you);
+    const v = this.v, it = v.intent, old = this.root.querySelector('.sk-play .sk-type input'), draft = old?.value || '', caret = old ? [old.selectionStart, old.selectionEnd] : [0, 0]; if (v.you && this.hooks.vitals) this.hooks.vitals(v.you);
     const pips = (n, of, c) => Array.from({ length: of }, (_, i) => `<b class="${i < n ? 'on' : ''}" style="--c:${c}"></b>`).join('');
     const status = (rows) => (rows || []).map(s => `<span class="sk-st" data-s="${esc(s.id)}">${esc(s.id.toLowerCase())}${s.turns ? ` ${s.turns}` : ''}</span>`).join('');
     const code = v.rows.map((r, i) => `<div class="ln ${r.now ? 'now' : ''} ${r.by ? 'by-' + r.by : ''} ${r.ahead ? 'ahead' : ''}"><span class="no">${i + 1}</span><code>${r.now ? `${'&nbsp;'.repeat(r.indent)}<span class="sk-slot"></span>` : '&nbsp;'.repeat(r.indent) + paint(r.text).replace(/\n/g, '<br>') || (r.ahead ? '&nbsp;'.repeat(r.indent) + '<span class="dim">…</span>' : '')}</code></div>`).join('');
@@ -89,24 +89,29 @@ export class SkirmishUI {
       </section>`;
     const now = this.root.querySelector('.ln.now'); if (now) { const box = now.parentElement; box.scrollTop = now.offsetTop - box.clientHeight / 2; }
     const form = this.root.querySelector('.sk-type'), input = form && form.querySelector('input');
-    if (form) { if (draft && this.keep) input.value = draft; this.keep = false; form.onsubmit = (e) => { e.preventDefault(); this.strike(input.value, 'type'); }; input.onkeydown = (e) => { if (!input.value && /^[1-4]$/.test(e.key) && v.open && v.options[e.key - 1] !== undefined) { e.preventDefault(); this.strike(String(e.key - 1), 'click'); } }; if (!this.busy && !v.rift && !document.querySelector('#dialogue.show,#modal-bg.show,.story-layer')) input.focus({ preventScroll: true }); }
+    if (form) { if (draft) { input.value = draft; try { input.setSelectionRange(...caret); } catch (e) { /* no caret */ } } form.onsubmit = (e) => { e.preventDefault(); this.strike(input.value, 'type'); }; input.onkeydown = (e) => { if (!input.value && /^[1-4]$/.test(e.key) && v.open && v.options[e.key - 1] !== undefined) { e.preventDefault(); this.strike(String(e.key - 1), 'click'); } }; this.focus(); }
     this.root.querySelectorAll('[data-pick]').forEach(b => { b.onclick = () => this.strike(b.dataset.pick, 'click'); });
     this.root.querySelectorAll('[data-spell]').forEach(b => { b.onclick = () => this.cast(b.dataset.spell); b.onmouseenter = b.onfocus = () => this.hint(v.spells.find(s => s.id === b.dataset.spell)); });
     this.root.querySelectorAll('[data-do]').forEach(b => { b.onclick = () => ({ reveal: () => this.act('reveal'), raw: () => this.hooks.raw(), pet: () => this.act('pet'), 'cast-all': () => this.hooks.finish(this.v.code) })[b.dataset.do](); });
+  }
+  /** The caret goes to whichever box is asking, unless somebody is talking. */
+  focus() {
+    if (this.gone || document.querySelector('#dialogue.show,#modal-bg.show,.story-layer')) return;
+    const n = this.root.querySelector('.sk-rift .sk-type input,.sk-rift .btn.primary') || this.root.querySelector('.sk-play .sk-type input,[data-do="cast-all"]'); if (n && n.focus) n.focus({ preventScroll: true });
   }
   hint(s) { const n = this.root.querySelector('.sk-said'); if (n && s) { n.className = 'sk-said'; n.innerHTML = `<b>${esc(s.name)}</b> ${esc(s.text)}${s.answers && this.v.intent ? ` <b>Answers ${esc(this.v.intent.name)}.</b>` : ''}`; } }
 
   async strike(value, how) {
     if (!String(value).trim()) { this.said = 'Type the line, or click one of the choices.'; this.tone = 'bad'; this.draw(); return; }
-    const typed = how === 'type' ? value : ''; await this.act('strike', value, how, (r) => {
+    if (this.busy) return; const typed = how === 'type' ? value : '', box = this.root.querySelector('.sk-play .sk-type input'); if (box) box.value = ''; await this.act('strike', value, how, (r) => {
       if (r.ok) { this.said = ''; this.tone = ''; }
       else { this.said = prose(r.why); this.tone = 'bad'; if (typed) this.redo = typed; audio.sfx('miss'); }
     });
-    if (this.redo) { const i = this.root.querySelector('.sk-type input'); if (i) { i.value = this.redo; i.select(); } this.redo = ''; }
+    if (this.redo) { const i = this.root.querySelector('.sk-play .sk-type input'); if (i && !i.value) { i.value = this.redo; i.select(); } this.redo = ''; }
   }
   async cast(id) {
     const s = this.v.spells.find(q => q.id === id); if (!s.known) { this.said = `<b>${esc(s.name)}</b> comes at level ${s.level}.`; this.tone = ''; this.draw(); return; }
-    this.keep = true; await this.act('cast', id);
+    await this.act('cast', id);
   }
 
   async act(action, value, how, then) {
@@ -139,9 +144,10 @@ export class SkirmishUI {
   async rift() {
     if (this.gone || this.open) return; this.open = true; this.busy = true; this.root.classList.add('busy'); const r = await api.skirmish('rift').catch(() => null); if (!r || !r.rift || this.gone) { this.free(); return; }
     const f = r.rift, it = this.v.intent || {}, [, c] = look(it.element), timed = this.v.timed !== false, box = el('div', 'sk-rift'); box.style.setProperty('--c', c); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Interrupt the enemy spell');
+    const digits = f.options.some(o => /^\s*\d/.test(o)); // a piece that IS a number has to be typeable
     box.innerHTML = `<div class="sk-h"><span>${icon(it.element)} INTERRUPT ${esc(it.name || 'THE SPELL')}</span><span>${timed ? `<b class="left">${f.left}</b>s` : 'NO CLOCK'}</span></div><div class="time"><i></i></div>
       <div class="body"><pre><code>${paint(f.code)}</code></pre><p>Its spell is missing a piece. It should make <code>out = ${esc(f.makes)}</code></p></div>
-      <div class="sk-opts">${f.options.map((o, i) => `<button type="button" data-o="${i}"><kbd>${i + 1}</kbd><code>${paint(o)}</code></button>`).join('')}</div>
+      <div class="sk-opts">${f.options.map((o, i) => `<button type="button" data-o="${i}">${digits ? '' : `<kbd>${i + 1}</kbd>`}<code>${paint(o)}</code></button>`).join('')}</div>
       <form class="sk-type"><input spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Type the missing piece" placeholder="type the piece to send it back"><button class="btn primary" type="submit">REFLECT</button><button class="btn small" type="button" data-let>LET IT COME</button></form>`;
     this.root.appendChild(box); audio.sfx('alarm' in audio ? 'boss' : 'spell'); if (this.foe) this.foe.skirmish({ t: 'rift', element: it.element }).catch(() => {});
     const input = box.querySelector('input'), end = Date.now() + f.left * 1000; input.focus({ preventScroll: true }); const bar = box.querySelector('.time i'), left = box.querySelector('.left'); let over = false;
@@ -149,10 +155,10 @@ export class SkirmishUI {
       if (over) return; over = true; clearInterval(this.clock); let s; try { s = await api.skirmish('seal', value, how); } catch (e) { s = null; } if (this.gone) return; const q = s && s.sealed; if (!q) { this.free(); box.remove(); return; }
       box.classList.add(q.ok ? 'won' : 'lost'); box.querySelector('.sk-type').remove(); box.querySelector('.sk-opts').remove(); box.querySelector('.time').remove();
       box.querySelector('.sk-h').innerHTML = `<span>${q.ok ? (how === 'type' ? 'REFLECTED' : 'INTERRUPTED') : q.late ? 'TOO SLOW' : 'NOT THAT PIECE'}</span>`; box.querySelector('.body').innerHTML = `<pre><code>${paint(q.code || '')}</code></pre><p>${prose(q.why || '')}</p><button class="btn primary" type="button">GO ON</button>`;
-      const on = box.querySelector('button'); on.focus(); await this.play(s.events || []); this.said = ''; this.tone = ''; await new Promise(res => { on.onclick = res; }); if (this.gone) return; box.remove(); this.free(); this.v = s.skirmish || this.v; this.draw();
+      const on = box.querySelector('button'), pressed = new Promise(res => { on.onclick = res; }); on.focus(); await Promise.all([Promise.race([this.play(s.events || []), pressed]), pressed]); this.said = ''; this.tone = ''; if (this.gone) return; box.remove(); this.free(); this.v = s.skirmish || this.v; this.draw();
     };
     box.querySelectorAll('[data-o]').forEach(b => { b.onclick = () => close(f.options[+b.dataset.o], 'click'); }); box.querySelector('[data-let]').onclick = () => close('', 'click');
-    box.querySelector('form').onsubmit = (e) => { e.preventDefault(); if (input.value.trim()) close(input.value, 'type'); }; input.onkeydown = (e) => { if (!input.value && /^[1-4]$/.test(e.key) && f.options[e.key - 1] !== undefined) { e.preventDefault(); close(f.options[e.key - 1], 'click'); } };
+    box.querySelector('form').onsubmit = (e) => { e.preventDefault(); if (input.value.trim()) close(input.value, 'type'); }; input.onkeydown = (e) => { if (!digits && !input.value && /^[1-4]$/.test(e.key) && f.options[e.key - 1] !== undefined) { e.preventDefault(); close(f.options[e.key - 1], 'click'); } };
     if (timed) { clearInterval(this.clock); const tick = () => { const s = Math.max(0, (end - Date.now()) / 1000); bar.style.width = `${s / f.seconds * 100}%`; left.textContent = Math.ceil(s); box.classList.toggle('hot', s < 6); if (s <= 0) close(input.value, input.value.trim() ? 'type' : 'click'); }; tick(); this.clock = setInterval(tick, 200); }
   }
 }
@@ -162,7 +168,7 @@ export function worthHtml(w) {
   if (!w) return ''; const b = w.book || {};
   return `<div class="sk-worth"><h3>${w.raw ? 'WRITTEN RAW' : w.typed ? 'BY YOUR OWN HAND' : 'HOW YOU FOUGHT'}</h3>
     ${(w.rows || []).map(r => `<span class="tag gold">${esc(r.name)} +${Math.round(r.bonus * 100)}%</span>`).join(' ') || '<span class="tag">CLICKED</span>'}
-    <p class="small">${w.ink ? `${w.ink} line${w.ink === 1 ? '' : 's'} written by hand. ` : 'Type a line next time and it hits twice as hard. '}${b.next ? `You have written ${b.lines || 0} so far, and a stat point waits at ${b.next}.` : `You have written ${b.lines || 0} so far.`}</p>
+    <p class="small">${w.ink ? `${w.ink} line${w.ink === 1 ? '' : 's'} written by hand. ` : w.raw ? '' : 'Type a line next time and it hits twice as hard. '}${b.next ? `You have written ${b.lines || 0} so far, and a stat point waits at ${b.next}.` : `You have written ${b.lines || 0} so far.`}</p>
     ${w.points ? `<p style="color:var(--gold-hi)"><b>+${w.points} STAT POINT${w.points === 1 ? '' : 'S'}</b> for what you have written.</p>` : ''}</div>`;
 }
 
@@ -189,7 +195,7 @@ function style() {
 .sk-you{display:flex;gap:10px}.sk-you>span{flex:1;display:flex;gap:6px;align-items:center}.sk-you>span:first-child{color:#8fd97c}.sk-you>span:last-child{color:#7fc2ff}
 .sk-spells{display:grid;grid-template-columns:1fr 1fr;gap:5px}.sk-spells button,.sk-pet,.sk-raw{display:flex;align-items:center;gap:7px;padding:6px 8px;background:#161c33;border:1px solid #343d60;border-radius:4px;color:var(--ink);cursor:pointer;font:13px Georgia,serif;text-align:left}.sk-spells button svg{color:var(--c)}.sk-spells span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sk-spells small{color:#8ec4ff}.sk-spells button[aria-disabled]{opacity:.5}.sk-spells button.locked{opacity:.3}.sk-spells button.answers:not([aria-disabled]){border-color:var(--c);box-shadow:0 0 10px color-mix(in srgb,var(--c) 45%,transparent)}.sk-spells button:hover:not([aria-disabled]),.sk-pet.ready:hover,.sk-raw:hover{background:#222b4e}.sk button:focus-visible{outline:2px solid #ffd98f;outline-offset:1px}
 .sk-pet{opacity:.7}.sk-pet.ready{opacity:1;border-color:var(--c);animation:skSoon 1.2s infinite}.sk-pet .ring{width:20px;height:20px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*360deg),#2a3050 0)}.sk-raw{justify-content:space-between;color:#d8cfb8}.sk-raw b{color:#ffd98f;font-weight:400}
-.sk.busy .sk-opts,.sk.busy .sk-type,.sk.busy .sk-spells{pointer-events:none;opacity:.6}
+.sk.busy>section .sk-opts,.sk.busy>section .sk-type,.sk.busy>section .sk-spells{pointer-events:none;opacity:.6}
 .sk-rift{position:absolute;inset:6px 6px 6px 6px;z-index:3;display:flex;flex-direction:column;gap:9px;padding:12px 18px;background:linear-gradient(180deg,rgba(14,14,34,.985),rgba(8,8,20,.985));border:2px solid var(--c);border-radius:6px;box-shadow:0 0 34px color-mix(in srgb,var(--c) 45%,transparent);overflow:auto}.sk-rift .sk-h{font-size:14px;color:var(--c)}.sk-rift .time{height:6px;background:#1c2036;border-radius:3px;overflow:hidden;flex:none}.sk-rift .time i{display:block;height:100%;background:var(--c);transition:width .2s linear}.sk-rift.hot .time i,.sk-rift.hot .left{background:#ff6a5a;color:#ff8a7a}.sk-rift.hot .left{background:none}
 .sk-rift .body{display:flex;gap:24px;align-items:center;flex-wrap:wrap;flex:1}.sk-rift pre{margin:0;padding:9px 14px;background:#05060d;border-radius:4px}.sk-rift pre code{font-size:19px}.sk-rift .sk-opts code{font-size:16px}.sk-rift p{margin:0;font-size:17px;flex:1;min-width:210px}.sk-rift.won{border-color:#9be07f}.sk-rift.lost{border-color:#a07a7a}.sk-rift .sk-opts{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .sk-worth{padding:10px 14px;margin:10px 0;border-left:3px solid var(--gold-hi,#ffd98f);background:rgba(255,217,143,.06)}.sk-worth h3{margin:0 0 6px}

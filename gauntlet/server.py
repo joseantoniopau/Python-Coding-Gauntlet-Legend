@@ -614,6 +614,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         or g.state["story"]
                     g.save()
                     return self._json(storymod.session_script(g.state["story"]))
+                if path == "/api/retreat":
+                    if body.get("ask"):
+                        return self._json({"retreat": g.retreat_view()})
+                    return self._json(g.retreat(bool(body.get("give_up")), bool(body.get("camp"))))
                 if path == "/api/skirmish":
                     return self._reply(g.skirmish_act(str(body.get("action", "")),
                                                       body.get("value", ""),

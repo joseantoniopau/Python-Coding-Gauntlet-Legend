@@ -828,6 +828,7 @@ export class Overworld {
 
     window.addEventListener('keydown', (e) => {
       if (!this.running) return;
+      const at = e.target; if (at && at.tagName && (/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || at.isContentEditable)) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
         e.preventDefault();
       }

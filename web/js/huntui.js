@@ -35,6 +35,9 @@
  * screen for the whole fight for that reason — a door that could refuse it
  * would trap a player in a fight they were told they could always leave.
  */
+import { apexKeyFor } from './monsterart.js';
+import { actor, actorsReady, drawActor } from './hd2d/actors.js';
+import { graphics } from './hd2d/prefs.js';
 import { api } from './api.js';
 import * as bosses from './bosses.js';
 import {
@@ -177,6 +180,7 @@ function drawReadout(body, r) {
     }).join('') || '<p class="small muted">Not reported.</p>',
       { accent: 'var(--green)' })}`;
 
+  SCREEN_REGION = r.region;
   drawApex($('#apex-art'), apex);
 
   const actions = $('#hunt-actions');
@@ -211,8 +215,16 @@ function scalingColour(band) {
  * key nobody has drawn yet and `sprite_fallback` is an archetype that resolves
  * today, so this has a face now and a better one the hour somebody draws it —
  * resolveBoss walks that list itself and never returns nothing. */
+let SCREEN_REGION = '';
 function drawApex(host, apex) {
   if (!host) return;
+  const hd = 'mob/' + apexKeyFor(apex.region || apex.region_id || (SCREEN_REGION || ''));
+  if (graphics.hd && actorsReady() && actor(hd)) {
+    const c = el('canvas'), a = actor(hd), x = c.getContext('2d'), t0 = performance.now(), still = document.body.classList.contains('reduced-motion');
+    c.width = 480; c.height = 440; c.style.cssText = 'width:240px;height:220px;display:block'; host.replaceChildren(c);
+    const paint = () => { x.clearRect(0, 0, 480, 440); drawActor(x, hd, 240, 424, Math.min(400, 440 * a.h / a.w), { time: (performance.now() - t0) / 1000, still }); if (!still && c.isConnected) requestAnimationFrame(paint); };
+    paint(); return;
+  }
   const c = el('canvas');
   c.width = 168; c.height = 156;
   c.style.cssText = 'width:168px;height:156px;image-rendering:pixelated;display:block';

@@ -30,7 +30,7 @@
 import { api } from './api.js';
 import * as sprites from './sprites.js';
 import {
-  $, el, esc, lines, num, card, prose, meter, makeDisposer, faceFor,
+  $, el, esc, lines, num, card, prose, meter, makeDisposer, faceFor, faceHD,
   HOST, refusal, isSealed, sealedTitle, refusalCard,
 } from './uikit.js';
 
@@ -584,14 +584,15 @@ function captiveCard(c, out) {
       </div>
     </div>`);
   node.style.padding = '12px';
-  drawFace(node.querySelector('.cap-face'), c.sprite || 'villager', 56);
+  drawFace(node.querySelector('.cap-face'), c.sprite || 'villager', 56, c.id, c.name);
   return node;
 }
 
 /* ------------------------------------------------------------------ faces */
 
-function drawFace(host, kind, size = 72) {
+function drawFace(host, kind, size = 72, id = '', name = '') {
   if (!host) return;
+  const hd = faceHD(kind, id, name, size + 16); if (hd) { host.replaceChildren(hd); return; }
   let img;
   try { img = sprites.portrait(faceFor(kind)); } catch (e) { return; }
   if (!img) return;

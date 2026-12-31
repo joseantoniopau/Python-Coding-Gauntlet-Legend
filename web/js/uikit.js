@@ -14,6 +14,9 @@
  * in here, and that is the point.
  */
 import { audio } from './audio.js';
+import { folkKey, portraitHD } from './hd2d/scene.js';
+import { actorsReady } from './hd2d/actors.js';
+import { graphics } from './hd2d/prefs.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -308,6 +311,12 @@ export const FACE_FOR = {
   assayer: 'oracle', mender: 'druid',
 };
 
+/** A person's painted face, or null where the classic one should be drawn. */
+export function faceHD(kind, id = '', name = '', size = 72) {
+  if (!graphics.hd || !actorsReady()) return null;
+  const img = portraitHD(/^(hero|pet|boss|mob|folk)\//.test(kind) ? kind : folkKey(id, kind, name), 192); if (!img) return null;
+  const c = el('canvas'); c.width = c.height = 192; c.className = 'hd-portrait'; c.style.cssText = `width:${size}px;height:${size}px;display:block;border-radius:5px;background:radial-gradient(circle at 50% 35%,#4a4468,#16182c)`; c.getContext('2d').drawImage(img, 0, 0); return c;
+}
 export function faceFor(kind) {
   return FACE_FOR[String(kind || '')] || 'scholar';
 }

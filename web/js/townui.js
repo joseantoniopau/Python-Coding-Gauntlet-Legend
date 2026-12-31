@@ -30,7 +30,7 @@ import { api } from './api.js';
 import * as sprites from './sprites.js';
 import * as tutor from './tutor.js';
 import {
-  $, el, esc, lines, num, card, prose, meter, makeDisposer, faceFor,
+  $, el, esc, lines, num, card, prose, meter, makeDisposer, faceFor, faceHD,
   HOST, refusal, isSealed, sealedTitle, refusalCard,
 } from './uikit.js';
 
@@ -726,7 +726,7 @@ async function paintBroker(body) {
     </div>
     <div id="broker-open"></div>
     <div id="broker-board"></div>`;
-  drawFace($('#broker-face'), b.sprite || 'assayer');
+  drawFace($('#broker-face'), b.sprite || 'assayer', b.id, b.name);
 
   const open = $('#broker-open');
   if (trial) {
@@ -879,7 +879,7 @@ function voiceCard(s) {
     </div>`);
   node.style.padding = '14px';
   node.style.marginBottom = '10px';
-  drawFace(node.querySelector('.voice-face'), s.sprite || 'villager');
+  drawFace(node.querySelector('.voice-face'), s.sprite || 'villager', s.id, s.name);
   const again = node.querySelector('button');
   again.onclick = async () => {
     again.disabled = true;
@@ -951,8 +951,9 @@ export async function talkOnTheOverworld(regionId) {
 
 /* sprites.portrait is the same twelve-pixel face the dialogue box uses, so a
  * person looks the same whether they are talking to you or standing in a list. */
-function drawFace(host, kind) {
+function drawFace(host, kind, id = '', name = '') {
   if (!host) return;
+  const hd = faceHD(kind, id, name, 84); if (hd) { host.replaceChildren(hd); return; }
   let img;
   try { img = sprites.portrait(faceFor(kind)); } catch (e) { return; }
   if (!img) return;
