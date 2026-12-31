@@ -1,0 +1,23 @@
+name: play
+
+# A real browser, a real mouse and real keys, on every change to the game.
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'gauntlet/**', 'scripts/ci/play.py', '.github/workflows/play.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: python3 scripts/ci/play.py

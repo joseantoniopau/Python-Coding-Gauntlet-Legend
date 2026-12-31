@@ -46,6 +46,7 @@
  * `this.unmaking` is null and every one of those paths is a single null check.
  */
 import * as tiles from './tiles.js';
+import { Wild } from './wild.js';
 import * as sprites from './sprites.js';
 import * as bosses from './bosses.js';
 import * as pixel from './pixel.js';
@@ -59,7 +60,7 @@ import * as monsterart from './monsterart.js';
 import * as stagelayer from './battlescene.js';
 import { audio } from './audio.js';
 import { HD2D } from './hd2d/renderer.js';
-import { heroKey as hdHeroKey } from './hd2d/actors.js';
+import { heroKey as hdHeroKey, actor } from './hd2d/actors.js';
 import { dress as hdDress } from './hd2d/wardrobe.js';
 
 const NOTHING = () => {};
@@ -414,7 +415,7 @@ function regaliaOf(row) {
  * then smoothing. That is what gives the autotiler contiguous regions to find
  * edges in — random per-cell noise would produce nothing but edges.
  */
-function buildGrid(region) {
+export function buildGrid(region) {
   const seed = hash(region.id);
   const rand = pixel.rng(seed);
   const grid = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(tiles.TERRAIN.GRASS));
@@ -463,7 +464,7 @@ function buildGrid(region) {
   return grid;
 }
 
-function placeMarkers(region, grid, tier) {
+export function placeMarkers(region, grid, tier) {
   const rand = pixel.rng(hash(region.id) + 99);
   const markers = [];
   const midY = Math.floor(MAP_H / 2);
@@ -527,6 +528,7 @@ function placeMarkers(region, grid, tier) {
   place('chest', 3);
   place('encounter', 8);
   place('elite', 2);
+  place('cache', 1);
   for (const m of markers) {
     if (m.kind === 'shrine') grid[m.y][m.x] = tiles.TERRAIN.SHRINE;
     if (m.kind === 'chest') grid[m.y][m.x] = tiles.TERRAIN.CHEST;
@@ -752,6 +754,7 @@ export class Overworld {
     /* The HD-2D set. Null when this browser cannot run it, and then nothing
      * below behaves any differently from the way it always has. */
     this.hd = canvas.parentElement ? HD2D.create(this) : null;
+    this.wild = new Wild(this);
     this._bindInput();
   }
 
@@ -856,6 +859,23 @@ export class Overworld {
     }, { passive: false });
   }
 
+  /* A BRIDGE THAT IS OUT. Somewhere on the water there is a short way across
+   * with nothing in it, and one line of Python missing. Mend it and it is a
+   * road for good. Never the only way anywhere: buildGrid promised every place
+   * was reachable before this was looked for. */
+  _gap(region, grid) {
+    const C = tiles.TERRAIN, free = (x, y) => !tiles.isSolid(grid[y][x]) && grid[y][x] !== C.BRIDGE && grid[y][x] !== C.PATH && !this.markers.some(m => Math.abs(m.x - x) < 2 && Math.abs(m.y - y) < 2);
+    let best = null, bs = 1e9;
+    for (let y = 4; y < MAP_H - 4; y++) for (let x = 5; x < MAP_W - 9; x++) {
+      if (!free(x, y) || grid[y][x + 1] !== C.WATER) continue; let n = 0; while (n < 9 && grid[y][x + 1 + n] === C.WATER) n++;
+      let near = false; for (let j = -5; j <= 5 && !near; j++) for (let i = 0; i <= n; i++) if (grid[y + j] && grid[y + j][x + i] === C.BRIDGE) { near = true; break; }
+      if (near || n < 2 || n > 8 || !free(x + 1 + n, y)) continue; const s = hash(`${region.id}:${x}:${y}`) % 1000; if (s < bs) { bs = s; best = { x, y, n }; }
+    }
+    if (!best) return; const done = this.mended && this.mended.has(region.id);
+    if (done) for (let i = 1; i <= best.n; i++) grid[best.y][best.x + i] = C.BRIDGE;
+    else this.markers.push({ kind: 'bridge', x: best.x, y: best.y, run: best.n, id: `${region.id}-bridge` });
+  }
+
   load(region, tier = 2, spawn) {
     this.region = region;
     this.escort = null;
@@ -863,7 +883,8 @@ export class Overworld {
     this.tier = tier;
     const grid = buildGrid(region);
     this.markers = placeMarkers(region, grid, tier);
-    this.props = null;
+    this._gap(region, grid);
+    this.props = null; this.wild.enter();
     this.scene = tiles.createScene({
       regionId: region.id, palette: region.palette, tier,
       biome: region.biome, grid,
@@ -1032,13 +1053,30 @@ export class Overworld {
     return tiles.isSolid(this.scene.grid[y][x]) || !!(this.props && HD_SHEET.on && this.props.has(`${x},${y}`));
   }
 
+  /* ONE THING YOU CAN SEE FROM A DISTANCE, a different one in every region, so
+   * that where you are is something you know by looking up. It takes three tiles
+   * of ground that nothing else wants and never closes a road. */
+  _landmark() {
+    this.landmark = null; const key = 'land/' + (this.region && this.region.id), art = actor(key); if (!art) return;
+    const g = this.scene.grid, code = tiles.TERRAIN, open = (x, y) => x > 1 && y > 1 && x < MAP_W - 2 && y < MAP_H - 2 && !tiles.isSolid(g[y][x]) && g[y][x] !== code.PATH && g[y][x] !== code.BRIDGE;
+    let best = null, bs = 1e9;
+    for (let y = 8; y < MAP_H - 6; y++) for (let x = 8; x < MAP_W - 8; x++) {
+      let ok = true; for (let j = -1; j <= 1 && ok; j++) for (let i = -2; i <= 2; i++) if (!open(x + i, y + j)) { ok = false; break; }
+      if (!ok || this.markers.some(m => Math.abs(m.x - x) < 4 && Math.abs(m.y - y) < 4) || Math.abs(x - this.player.x) + Math.abs(y - this.player.y) < 6) continue;
+      const s = Math.hypot(x - MAP_W / 2, (y - MAP_H / 2) * 1.4); if (s < bs) { bs = s; best = { x, y }; }
+    }
+    if (!best) return; this.landmark = { ...best, key };
+    for (const i of [-1, 0, 1]) this.props.set(`${best.x + i},${best.y}`, { kind: i ? 'footing' : 'landmark', x: best.x + i, y: best.y });
+    this.propLights.push({ x: best.x + .5, y: 2.6, z: best.y + 1.3, r: 7, f: .04, c: [1.7, 1.25, .8] });
+  }
+
   /* WHAT A SETTLEMENT LEAVES LYING ABOUT. The HD set has a well, a stall,
    * barrels, crates, lamps and signposts and the map has no codes for any of
    * them, so they are placed here, on the HD set only. Each one is solid, and
    * a tile is taken only when every walkable tile round it still reaches every
    * other without it: a barrel can never be the thing that closes a road. */
   _dressTown() {
-    this.props = new Map(); this.propLights = [];
+    this.props = new Map(); this.propLights = []; this._landmark();
     const g = this.scene.grid, code = tiles.TERRAIN, homes = this.markers.filter(m => m.kind === 'building'), exits = this.markers.filter(m => m.kind === 'exit');
     const open = (x, y) => x > 1 && y > 1 && x < MAP_W - 2 && y < MAP_H - 2 && !tiles.isSolid(g[y][x]) && !this.props.has(`${x},${y}`);
     const RING = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
@@ -1054,6 +1092,8 @@ export class Overworld {
         this.props.set(`${x + dx},${y + dy}`, { kind, x: x + dx, y: y + dy }); if (kind === 'lamppost') this.propLights.push({ x: x + dx + .5, y: 1.7, z: y + dy + .75, r: 5.4, f: .05, c: [2.5, 1.55, .72] }); return;
       }
     };
+    // Everybody you brought back has set up shop again, and lit it.
+    this.markers.filter(m => m.kind === 'npc').slice(0, (this.neighbours || []).length).forEach((m) => { put('stall', m.x + 2, m.y + 2, 3); put('lamppost', m.x - 2, m.y + 2, 2); });
     homes.forEach((m, i) => { put('lamppost', m.x + 3, m.y + 2, 1); put(i % 2 ? 'crates' : 'barrels', m.x - 1, m.y + 1, 1); });
     if (homes.length > 1) { const cx = Math.round(homes.reduce((s, m) => s + m.x, 0) / homes.length) + 1, cy = Math.round(homes.reduce((s, m) => s + m.y, 0) / homes.length) + 2; put('well', cx, cy, 4); put('stall', cx + 4, cy - 1, 4); put('stall', cx - 4, cy + 1, 3); }
     exits.forEach(m => put('signpost', m.x + (m.x < MAP_W / 2 ? 3 : -3), m.y - 2, 2));
@@ -1063,7 +1103,7 @@ export class Overworld {
     this.time += dt;
     const p = this.player;
     const targetX = p.x * T, targetY = p.y * T;
-    const speed = this.keys.has('shift') ? 184 : 112;   // hold SHIFT to run
+    const speed = (this.keys.has('shift') ? 184 : 112) * (this.wild.slow > 0 ? .5 : 1);   // hold SHIFT to run
 
     if (Math.abs(p.px - targetX) > 0.5 || Math.abs(p.py - targetY) > 0.5) {
       p.moving = true;
@@ -1091,6 +1131,7 @@ export class Overworld {
         }
       }
     }
+    this.wild.update(dt);
     if (this.hd) this.hd.update(dt);
     p.frame = (p.moving && !this.reducedMotion)
       ? Math.floor(this.time * 8) % 4 : 0;
@@ -1221,7 +1262,7 @@ export class Overworld {
 
   checkTile() {
     this._offerEscortCaption();
-    const m = this.markers.find(mk => mk.x === this.player.x && mk.y === this.player.y);
+    const m = this.wild.touching(this.player.x * T, this.player.y * T, 11);
     if (!m) return;
     if (m.kind === 'encounter' || m.kind === 'elite') {
       if (this.solvedNodes.has(m.id)) return;
@@ -1238,8 +1279,14 @@ export class Overworld {
     const dirs = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0],
                    side: [1, 0] };
     const [dx, dy] = dirs[p.facing] || [0, 1];
+    const beast = this.wild.touching(p.x * T, p.y * T, 22);
+    if (beast && this.onEnter) { audio.sfx('select'); this.onEnter(beast); return; }
+    const prop = this.props && HD_SHEET.on && this.props.get(`${p.x + dx},${p.y + dy}`);
+    if (prop && (prop.kind === 'barrels' || prop.kind === 'crates')) { this.props.delete(`${prop.x},${prop.y}`); this.react('smash', prop); if (this.onSmash) this.onSmash(prop); return; }
+    const who = this.wild.near(p.x * T, p.y * T);
+    if (who && this.onEnter) { audio.sfx('select'); this.onEnter(who); return; }
     for (const [x, y] of [[p.x, p.y], [p.x + dx, p.y + dy]]) {
-      const m = this.markers.find(mk => mk.x === x && mk.y === y);
+      const m = this.markers.find(mk => mk.x === x && mk.y === y && mk.kind !== 'encounter' && mk.kind !== 'elite');
       if (m && this.onEnter) {
         if ((m.kind === 'encounter' || m.kind === 'elite')
             && this.solvedNodes.has(m.id)) continue;
@@ -2266,9 +2313,14 @@ export class Overworld {
     const t = this.time * 1000;
     if (HD_SHEET.on) {
       if (!this.props) this._dressTown();
-      for (const p of this.props.values()) if (p.x > view.x0 - 2 && p.x < view.x1 + 2 && p.y > view.y0 - 2 && p.y < view.y1 + 3) out.push({ x: p.x, y: p.y, sortY: p.y * T + T, hd: { key: `obj/${p.kind}`, x: p.x * T + 8, y: p.y * T + T - 1, w: 8, h: 8 }, draw: NOTHING });
+      for (const p of this.props.values()) if (p.x > view.x0 - 2 && p.x < view.x1 + 2 && p.y > view.y0 - 2 && p.y < view.y1 + (p.kind === 'landmark' ? 7 : 3)) p.kind !== 'footing' && out.push({ x: p.x, y: p.y, sortY: p.y * T + T, hd: { key: p.kind === 'landmark' ? this.landmark.key : `obj/${p.kind}`, x: p.x * T + 8, y: p.y * T + T - 1, w: 8, h: 8 }, draw: NOTHING });
     }
 
+    const th = this.wild.thief;
+    if (th && HD_SHEET.on) {
+      out.push({ x: th.px / T, y: th.py / T, sortY: th.py + T, hd: { key: 'mob/shade', flip: th.face > 0, move: 1, glow: .5, scale: 1.25, x: th.px + 8, y: th.py + T, w: 8, h: 8 }, draw: NOTHING });
+      if (th.row.folk) out.push({ x: th.px / T, y: th.py / T, sortY: th.py + T + 1, hd: { key: th.row.folk, flip: th.face < 0, air: .55, scale: .72, tint: [.7, 1.2, .85], x: th.px + 8 - th.face * 6, y: th.py + T + 1, w: 8, h: 8 }, draw: NOTHING });
+    }
     for (const m of this.markers) {
       /* The y margin is sized for the TALLEST marker, not the commonest one.
        * A marker's sprite is drawn upward from the bottom of its tile, so a
@@ -2282,6 +2334,8 @@ export class Overworld {
 
       // Chests and shrines are lit figures on the HD set. The classic picture
       // already has them in its tile layer, so they are only offered to HD.
+      if (m.kind === 'bridge') { if (HD_SHEET.on) out.push({ x: m.x, y: m.y, sortY: m.y * T + T, hd: { key: 'obj/signpost', x: m.x * T + 8, y: m.y * T + T - 1, w: 8, h: 8, tint: [1.1, .9, 1.5], glow: .3 }, draw: NOTHING }); continue; }
+      if (m.kind === 'cache') { if (HD_SHEET.on) out.push({ x: m.x, y: m.y, sortY: m.y * T + T, hd: { key: `obj/chest2${m.used ? 'o' : ''}`, x: m.x * T + 8, y: m.y * T + T - 1, w: 8, h: 8, tint: m.used ? undefined : [.85, .62, 1.5], glow: m.used ? 0 : .3 }, draw: NOTHING }); else if (!m.used) out.push({ x: m.x, y: m.y, sortY: m.y * T + T, draw: (ctx) => { ctx.fillStyle = '#c79bff'; ctx.fillRect(m.x * T + 4, m.y * T + 6, 8, 8); } }); continue; }
       if ((m.kind === 'chest' || m.kind === 'shrine') && HD_SHEET.on) {
         const name = m.kind === 'chest' ? `obj/chest${this.chestTier}${m.opened ? 'o' : ''}` : 'obj/shrine';
         out.push({ x: m.x, y: m.y, sortY: m.y * T + T, hd: { key: name, x: m.x * T + 8, y: m.y * T + T - 1, w: 8, h: 8 }, draw: NOTHING });
@@ -2320,7 +2374,7 @@ export class Overworld {
          * || keeps the old behaviour as the fallback, and monsterSize /
          * monsterShadow below already read the box off the resolved key, so a
          * 32px body places and shadows itself. */
-        const key = monsterart.markerCreature(regionId, m);
+        const ws = this.wild.state(m), key = this.wild.key(m), wx = ws ? ws.px : m.x * T, wy = ws ? ws.py : m.y * T, lunge = ws && ws.act > .35 && ws.mode === 'chase';
         const pose = monsterart.monsterFrameAt(key, t * 1000, 'idle',
                                                m.x + m.y, { region: regionId });
         const img = monsterart.monsterFrame(key, pose.frame, {
@@ -2331,25 +2385,26 @@ export class Overworld {
         const sh = monsterart.monsterShadow(key, { region: regionId });
         const ox = (T - size) / 2;
         out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
-          hd: { key: 'mob/' + key, seed: sprites.hash(m.id) % 97, flip: (m.face || 0) > 0, x: (m.px === undefined ? m.x * T : m.px) + 8, y: (m.py === undefined ? m.y * T : m.py) + T, w: size + 6, h: size + 8, drop: 2, glow: m.kind === 'elite' ? 0.34 : 0.28 }, draw: (ctx) => {
-          sprites.drawGroundShadow(ctx, m.x * T + T / 2, m.y * T + T - 1,
+          hd: { key: 'mob/' + key + (lunge && this.time % .5 < .28 ? '@a' : ''), alt: 'mob/' + key, seed: sprites.hash(m.id) % 97, flip: ws ? ws.face > 0 : false, air: ws ? ws.hop : 0, move: ws ? ws.move : 0, act: ws ? ws.act * .6 : 0, scale: m.nemesis ? 1.35 : 1, tint: m.nemesis ? [1.25, .8, .8] : undefined, x: wx + 8, y: wy + T, w: size + 6, h: size + 8, drop: 2, glow: m.kind === 'elite' ? 0.34 : 0.28 }, draw: (ctx) => {
+          sprites.drawGroundShadow(ctx, wx + T / 2, wy + T - 1,
                                    sh.rx, sh.ry, sh.alpha);
           if (img) {
-            ctx.drawImage(img, m.x * T + ox + pose.dx,
-                          m.y * T + T - size + pose.dy);
+            ctx.drawImage(img, Math.round(wx) + ox + pose.dx,
+                          Math.round(wy) + T - size + pose.dy);
           }
         } });
       } else if (m.kind === 'npc') {
         const villager = this.villagers[
           (m.x + m.y + m.id.length) % this.villagers.length];
+        const who = this.wild.person(m), fx = Math.round(who.px), fy = Math.round(who.py);
         const img = villager.idle.down[Math.floor(this.time * 1.5) % 2];
-        out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
-          hd: { key: this._folkFor(m), seed: m.x, x: m.x * T + 8, y: m.y * T + T, w: 24, h: 32 }, draw: (ctx) => {
-          sprites.drawGroundShadow(ctx, m.x * T + T / 2, m.y * T + T - 1, 6, 3, 0.3);
-          ctx.drawImage(img, m.x * T, m.y * T + T - sprites.HERO_H);
+        out.push({ x: m.x, y: m.y, sortY: who.py + T,
+          hd: { key: this._folkFor(m), seed: m.x, flip: who.face > 0, move: who.move, x: who.px + 8, y: who.py + T, w: 24, h: 32 }, draw: (ctx) => {
+          sprites.drawGroundShadow(ctx, fx + T / 2, fy + T - 1, 6, 3, 0.3);
+          ctx.drawImage(img, fx, fy + T - sprites.HERO_H);
           ctx.fillStyle = '#ffe8a0';
           const bob = Math.sin(this.time * 3 + m.x) > 0 ? 0 : 1;
-          ctx.fillRect(m.x * T + 7, m.y * T - 6 + bob, 2, 2);
+          ctx.fillRect(fx + 7, fy - 6 + bob, 2, 2);
         } });
       } else if (m.kind === 'boss') {
         // The authored 64x64 boss, drawn at map scale. It carries its own
@@ -2518,7 +2573,7 @@ export class Overworld {
         const cfi = c.frame % strip.length;
         const ckey = uc ? this._companionKey(cf, cfi, !c.moving) : '';
         if (ca > 0.004) out.push({ x: Math.floor(c.px / T), y: Math.floor(c.py / T), sortY,
-                   hd: { key: 'pet/' + c.animal, flip: cf === 'right' || (cf !== 'left' && p.px > c.px), fade: 1 - ca,
+                   hd: { key: (this.grown && this.grown.has(c.animal) ? 'evo/' : 'pet/') + c.animal + (c.alert && this.time % 1.1 < .4 ? '@a' : ''), alt: 'pet/' + c.animal, move: c.moving ? 1 : 0, scale: this.grown && this.grown.has(c.animal) ? 1.1 : 1, flip: cf === 'right' || (cf !== 'left' && p.px > c.px), fade: 1 - ca,
                          x: c.px + 8, y: Math.round(c.py) + T, w: cw + 6, h: ch + 12, drop: 2 },
                    draw: (ctx) => {
           const prev = ctx.globalAlpha;

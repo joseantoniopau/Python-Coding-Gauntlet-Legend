@@ -43,11 +43,14 @@ import * as learningui from './learningui.js';
 import { createDraftWriter } from './drafts.js';
 import * as traceui from './traceui.js';
 import { actorsReady, actor, drawActor, heroPose } from './hd2d/actors.js';
+import * as journey from './journey.js';
+import * as adventureui from './adventureui.js';
+import { paintMinimap } from './wild.js';
 import { paintRail, style as menuStyle } from './menuui.js';
 import { paintGear, unseen } from './gearui.js';
 import { loadGear, loadIcons, itemArt } from './hd2d/wardrobe.js';
 import { battleWipe } from './hd2d/wipe.js';
-import { SkirmishUI, worthHtml } from './skirmishui.js';
+import { DuelUI, SkirmishUI, worthHtml } from './skirmishui.js';
 
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, cls, html) => {
@@ -815,12 +818,7 @@ async function refresh() {
   // every state payload since the armour system landed and nothing ever read it,
   // so the player's gear was invisible on the character they were playing.
   if (G.overworld && next.hero) {
-    const stamp = JSON.stringify(next.hero);
-    if (stamp !== G._heroStamp) {
-      G._heroStamp = stamp;
-      G.overworld.setEquipment(next.hero);
-      void markWorld();
-    }
+    wear(next.hero);
   }
   paintVitals();
   // ensureAlarm rather than paintVitalBands: the band on screen must be dropped
@@ -828,6 +826,7 @@ async function refresh() {
   // exactly one place.
   ensureAlarm();
   applySettings();
+  syncWild();
   return G.state;
 }
 
@@ -847,7 +846,7 @@ function applySettings() {
   if (wasOff && s.music) {
     try {
       const region = currentRegion();
-      audio.play((region && region.music) || 'overworld');
+      audio.play(journey.placeMusic(region));
     } catch (e) { /* audio is never load-bearing */ }
   }
   if (s.vol_master !== undefined) audio.setMaster(s.vol_master);
@@ -870,7 +869,15 @@ function currentRegion() {
   return G.state.regions.find(r => r.id === id) || G.state.regions[0];
 }
 
+function syncWild() { const o = G.overworld; if (!o || !o.wild || !G.state) return; o.wild.sync(G.state.adventure, G.state.player); const kinds = stage.PET; o.grown = new Set(((G.state.adventure || {}).evolved || []).map(id => { const p = (G.state.pets?.roster || []).find(q => q.id === id) || { id }; return kinds[p.id] || p.animal || p.id; })); }
+/* One look for the map and the fight. The first state arrives before there is a
+ * map to put it on, so walking into a region and opening a fight both ask. */
+function wear(hero = G.state && G.state.hero) {
+  if (!hero || !G.overworld) return; const stamp = JSON.stringify(hero); if (stamp === G._heroStamp) return;
+  G._heroStamp = stamp; G.overworld.setEquipment(hero); void markWorld();
+}
 function loadRegion(regionId, spawn) {
+  wear(); if (G.overworld) G.overworld.mended = new Set((G.state.adventure || {}).bridges || []);
   const region = G.state.regions.find(r => r.id === regionId) || G.state.regions[0];
   clearTimeout(G._moveSave);
   G._fieldEpoch = (G._fieldEpoch || 0) + 1;
@@ -878,6 +885,7 @@ function loadRegion(regionId, spawn) {
   G.regionElement = null;
   G.state.player.region = region.id;
   G.overworld.load(region, region.tier, spawn);
+  syncWild(); if ((G.state.adventure || {}).here && !Object.keys(G.state.adventure.here).some(k => k.startsWith(region.id))) void refresh();
   void markWorld();
   G.overworld.solvedNodes = new Set(JSON.parse(
     localStorage.getItem('gauntlet-nodes-' + region.id) || '[]'));
@@ -904,7 +912,7 @@ function loadRegion(regionId, spawn) {
    * index.html and every deep link clears it before it gets here, so this reads
    * "is the title up right now"; leaveTitle() plays the region track itself. */
   if (!document.body.classList.contains('titling')) {
-    audio.play(firstVisit ? 'newarea' : (region.music || 'overworld'));
+    audio.play(firstVisit ? 'newarea' : journey.placeMusic(region));
   }
   // What roams here. One call per region: the Hunt row is per-region and the
   // forty-kilobyte client payload inside it is adopted once and ignored
@@ -1357,9 +1365,9 @@ function onNodeEnter(marker) {
   if (marker.kind === 'boss') return showBossList(currentRegion().id);
   if (marker.kind === 'exit') return showTravel();
   // What is standing there is what you fight.
-  const creature = monsterart.markerCreature(currentRegion().id, marker);
-  if (marker.kind === 'elite') return startNext({ elite: true, creature });
-  return startNext({ region: currentRegion().id, creature });
+  if (marker.kind === 'cache' || marker.kind === 'bridge') { if (!marker.used) return adventureui.openCache(ADV, marker); return; }
+  const creature = G.overworld.wild.key(marker), foe = G.overworld.wild.asked(marker);
+  return startNext({ region: currentRegion().id, creature, foe });
 }
 
 /* Chests hold a page of the codex and never anything else. They used to promise
@@ -1475,15 +1483,18 @@ setInterval(()=>{
 },30000);
 
 async function startNext(opts = {}) {
+  // Two things can walk into each other in the same instant. It is one fight.
+  if (G.starting && Date.now() - G.starting < 15000) return; G.starting = Date.now();
   try {
     await drafts.flush();
     const payload = G.state?.practice?.status === 'active' && !Object.keys(opts).length
       ? await api.practiceNext() : await api.nextEncounter({
-        region: opts.region, mode: 'adventure', kind: opts.kind,
+        region: opts.region, mode: 'adventure', kind: opts.kind, foe: opts.foe,
       });
     if(payload.error)throw new Error(payload.message || payload.error);
     enterBattle(payload, { creature: opts.creature });
   } catch (e) { toast('THE WORLD RESISTS', e.message, 'red'); }
+  finally { G.starting = 0; }
 }
 
 async function startProblem(id, mode = 'adventure') {
@@ -1504,7 +1515,7 @@ async function startProblem(id, mode = 'adventure') {
  * always the same one for the same problem. It is remembered for a resume. */
 const CREATURE_KEY = 'gauntlet-creature';
 function chooseCreature(payload, asked) {
-  const e = payload.enemy, id = `${(payload.problem || {}).id}@${(payload.encounter || {}).started_at}`; G.creature = ''; G.metOnMap = !!asked;
+  const e = payload.enemy; asked = asked || (payload.foe && payload.foe.key) || ''; const id = `${(payload.problem || {}).id}@${(payload.encounter || {}).started_at}`; G.creature = ''; G.metOnMap = !!asked;
   if (!e || e.boss || payload.boss) return;
   let kept = null; try { kept = JSON.parse(localStorage.getItem(CREATURE_KEY) || 'null'); } catch (err) { /* storage is off */ }
   G.creature = asked || (kept && kept.id === id && monsterart.MONSTERS[kept.key] ? kept.key : '')
@@ -1515,16 +1526,16 @@ function chooseCreature(payload, asked) {
 function embody(e) {
   if (!e || !G.creature || e.boss || e.embodied) return e;
   const named = /^(Lesser|Elder|Feral|Gilded|Hollow|Shrouded|Ancient|Restless) /.exec(e.name || '');
-  e.embodied = true; e.sprite = G.creature; e.name = `${named ? named[0] : ''}${monsterart.creatureName(G.creature)}`; return e;
+  const f = G.encounter && G.encounter.foe; e.embodied = true; e.sprite = G.creature; e.name = G.creature === 'kestrel' ? 'Kestrel' : f && f.rank === 'nemesis' ? f.name : `${f && f.rank === 'elite' ? 'Elite ' : named ? named[0] : ''}${monsterart.creatureName(G.creature)}`; return e;
 }
 
 function enterBattle(payload, { creature = '' } = {}) {
-  chooseCreature(payload, creature);
+  G.encounter = payload; chooseCreature(payload, creature);
   // A fight started from inside a building — a hunt board, a sage's rung — is
   // still leaving the building. One record of where the player is, one place
   // that clears it.
   closeInterior();
-  endSkirmish();
+  endSkirmish(); endDuel();
   // An IncantationUI from a previous fight owns #puzzle-host until it is told
   // otherwise, and renderPuzzle is about to want that node.
   destroyIncant();
@@ -1654,6 +1665,7 @@ function enterBattle(payload, { creature = '' } = {}) {
     || (payload.region || {}).id || currentRegion().id;
 
   startTimer();
+  if (!G.skirmish) mountDuel(payload);
   paintRetreat();
   // The alarm BEFORE the strip, so a player who walked into this fight already
   // hurt is told on the frame the fight appears rather than one cast later.
@@ -1837,7 +1849,7 @@ function setEnemyScene(payload) {
   const last = G.lastRoom && payload.interview ? G.lastRoom : null;
   if (last) enemy = Object.assign({ ...enemy }, { name: last.who.name, sprite: last.who.sprite, boss: true, colour: last.colour || enemy.colour, art_phase: Math.min(5, Math.floor((payload.interview.index || 0) / Math.max(1, payload.interview.total) * 6)) });
   else if (!payload.interview) G.lastRoom = null;
-  fx.setScene({
+  wear(); fx.setScene({
     // A fight that began on the map is fought where it began.
     region: last ? 'void' : (G.metOnMap ? currentRegion() : payload.region || {}).palette || 'spring',
     regionId: last ? last.who.region : (G.metOnMap && currentRegion().id) || (payload.region || {}).id || (payload.encounter || {}).region || currentRegion().id,
@@ -1946,23 +1958,23 @@ function ensureCombatStyle() {
 .chud-side { flex: 1 1 0; min-width: 0; }
 .chud-side.them { text-align: right; }
 .chud-name {
-  font-family: 'Press Start 2P', monospace; font-size: calc(8px * var(--scale));
+  font-family: 'Press Start 2P', monospace; font-size: calc(13px * var(--scale));
   color: var(--ink-dim); margin-bottom: 5px; letter-spacing: 1px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .chud-el {
   display: inline-block; padding: 1px 5px; margin-left: 6px;
-  border: 1px solid currentColor; font-size: calc(7px * var(--scale));
+  border: 1px solid currentColor; font-size: calc(13px * var(--scale));
 }
 .chud-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
 .chud-side.them .chud-bar { flex-direction: row-reverse; }
 .chud-bar .lb {
   flex: 0 0 30px; font-family: 'Press Start 2P', monospace;
-  font-size: calc(6px * var(--scale)); color: var(--ink-faint);
+  font-size: calc(13px * var(--scale)); color: var(--ink-faint);
 }
 .chud-bar .bar { flex: 1 1 auto; height: 10px; }
 .chud-bar .vv {
-  flex: 0 0 62px; font-size: calc(10px * var(--scale)); color: var(--ink-dim);
+  flex: 0 0 62px; font-size: calc(13px * var(--scale)); color: var(--ink-dim);
   text-align: right; font-variant-numeric: tabular-nums;
 }
 .chud-side.them .chud-bar .vv { text-align: left; }
@@ -1978,7 +1990,7 @@ function ensureCombatStyle() {
 .chud-side.them .chud-stats { justify-content: flex-end; }
 .chud-stat {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
-  border: 1px solid currentColor; font-size: calc(9px * var(--scale));
+  border: 1px solid currentColor; font-size: calc(13px * var(--scale));
   cursor: help;
 }
 .chud-stat b { font-variant-numeric: tabular-nums; }
@@ -1987,19 +1999,19 @@ function ensureCombatStyle() {
   border-right: 2px solid var(--line); padding: 0 10px;
 }
 .chud-turn .tn {
-  font-family: 'Press Start 2P', monospace; font-size: calc(12px * var(--scale));
+  font-family: 'Press Start 2P', monospace; font-size: calc(15px * var(--scale));
   color: var(--gold-hi);
 }
 .chud-turn .tw {
-  font-family: 'Press Start 2P', monospace; font-size: calc(7px * var(--scale));
+  font-family: 'Press Start 2P', monospace; font-size: calc(13px * var(--scale));
   color: var(--green); margin-top: 5px; letter-spacing: 1px;
 }
 .chud-turn .tm {
-  font-size: calc(10px * var(--scale)); margin-top: 5px; line-height: 1.5;
+  font-size: calc(13px * var(--scale)); margin-top: 5px; line-height: 1.5;
 }
 .chud-said {
   border-left: 3px solid var(--orange); background: var(--panel);
-  padding: 5px 9px; font-size: calc(11px * var(--scale));
+  padding: 5px 9px; font-size: calc(14px * var(--scale));
   color: var(--ink-dim); line-height: 1.6;
 }
 .chud-said b { color: var(--orange); }
@@ -2008,14 +2020,14 @@ function ensureCombatStyle() {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   min-width: 74px; padding: 5px 7px; background: var(--panel);
   border: 2px solid var(--line); cursor: pointer; color: var(--ink-dim);
-  font-size: calc(9px * var(--scale)); line-height: 1.4; text-align: center;
+  font-size: calc(13px * var(--scale)); line-height: 1.4; text-align: center;
 }
 .potion:hover:not(.off) { border-color: var(--line-hi); background: var(--panel-3); }
 .potion .pn {
-  font-family: 'Press Start 2P', monospace; font-size: calc(6px * var(--scale));
+  font-family: 'Press Start 2P', monospace; font-size: calc(13px * var(--scale));
   letter-spacing: .5px;
 }
-.potion .pv { font-size: calc(10px * var(--scale)); }
+.potion .pv { font-size: calc(13px * var(--scale)); }
 .potion .ph { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
 .potion.off { opacity: .42; cursor: not-allowed; }
 /* The belt and the turn rule used to be two stacked rows in a strip that was
@@ -2025,11 +2037,11 @@ function ensureCombatStyle() {
 .chud-foot .chud-belt { flex: 0 1 auto; }
 .chud-foot .chud-rule { flex: 1 1 0; min-width: 0; align-self: center; }
 .chud-rule {
-  font-size: calc(10px * var(--scale)); color: var(--ink-faint);
+  font-size: calc(13px * var(--scale)); color: var(--ink-faint);
   font-style: italic; line-height: 1.6;
 }
 .chud-rule b { color: var(--green); font-style: normal; }
-.chud-empty { font-size: calc(10px * var(--scale)); color: var(--ink-faint); }
+.chud-empty { font-size: calc(13px * var(--scale)); color: var(--ink-faint); }
 `;
   document.head.appendChild(node);
 }
@@ -2604,7 +2616,7 @@ function playDeath(payload) {
       ? `${where.label || 'Last waking point'} — ${where.region}.`
       : 'Where you fell.', 'violet');
     show('world');
-    if (G.overworld) audio.play(currentRegion().music || 'overworld');
+    if (G.overworld) audio.play(journey.placeMusic(currentRegion()));
   });
 }
 
@@ -3173,13 +3185,31 @@ function mountSkirmish(payload) {
   $('#editor-host').style.display = 'none'; host.style.display = '';
   for (const id of ['#btn-run', '#btn-submit', '#btn-reset']) $(id).style.display = 'none';
   setEditorMode('skirmish');
-  if (G.fx) { G.fx.petKey = payload.skirmish.companion ? 'pet/' + (stage.PET[payload.skirmish.companion.id] || payload.skirmish.companion.id) : ''; G.fx.pips = 0; G.fx.setEnemyHp(payload.skirmish.hp, payload.skirmish.hp_max); }
+  if (G.fx) { G.fx.petKey = payload.skirmish.companion ? 'pet/' + (stage.PET[payload.skirmish.companion.id] || payload.skirmish.companion.id) : ''; G.fx.pips = 0; G.fx.setEnemyHp(payload.skirmish.hp, payload.skirmish.hp_max); dressFoe(payload); }
   G.skirmish = new SkirmishUI(host, payload.skirmish, {
     stage: () => G.fx, reducedMotion: !!(G.state && G.state.settings.reduced_motion),
     finish: async (code) => { G.editor.value = code; await doSubmit(); },
+    lost: async (message) => { endSkirmish(); G.fightOver = true; await refresh(); returnToWorld(); say('KESTREL', [String(message || '').replace(/^.*?“|”.*$/g, '')], 'ranger'); },
     raw: () => { const v = G.skirmish.v; endSkirmish(); unmountSkirmish(); G.editor.reset(v.sofar || payload.problem.starter_code || ''); focusEditor({ keepSelection: true }); drafts.changed(); fitBattleStage(); },
   });
 }
+/* Who this is, on the stage: a glow for an elite, company at its feet, and a
+ * companion that has grown up. */
+function dressFoe(payload) {
+  const f = payload.foe || {}, v = payload.skirmish || {}, fx = G.fx, grown = ((G.state.adventure || {}).evolved || []);
+  fx.eliteGlow = { elite: '#ff5aa0', nemesis: '#ff3030', rival: '#8fe08a' }[f.rank] || ''; fx.foeScale = f.rank === 'nemesis' ? 1.14 : 1; fx.setPack(v.pack || []); fx.dizzy = v.broken ? 99 : 0;
+  fx.petGrown = !!(v.companion && grown.includes(v.companion.id)); if (v.act > 1) fx.bossPhase = v.act - 1;
+}
+/* The exchange of spells in front of a question that is answered all at once. */
+function mountDuel(payload) {
+  const d = payload.duel; endDuel(); if (!d || !d.rounds || d.done >= d.rounds || payload.mode === 'interview') return;
+  if (G.fx) { const act = (G.state.pets || {}).active || []; G.fx.petKey = act[0] ? 'pet/' + (stage.PET[act[0]] || act[0]) : ''; dressFoe(payload); }
+  const host = $('#editor-pane'), box = el('div', 'duel-host'); box.style.cssText = 'position:absolute;inset:0;z-index:6'; host.appendChild(box);
+  const start = () => { if (!box.isConnected || G.duel) return; if (document.querySelector('#dialogue.show,#modal-bg.show,.story-layer')) { setTimeout(start, 250); return; }
+    G.duel = new DuelUI(box, d, { stage: () => G.fx, reducedMotion: !!G.state.settings.reduced_motion, timed: G.state.settings.spell_timer !== false, vitals: (you) => { G.state.player.stamina = you.stamina; G.state.player.mana = you.focus; paintVitals(); }, over: (q) => { endDuel(); if (q.won) toast('SPELL BROKEN', q.won === 1 ? 'It staggers. Now answer. +10% XP.' : 'Both of them. It is reeling. +20% XP.', 'gold'); focusEditor({ keepSelection: true }); } }); };
+  setTimeout(start, 900);
+}
+function endDuel() { if (G.duel) { G.duel.destroy(); G.duel = null; } document.querySelectorAll('.duel-host').forEach(n => n.remove()); }
 function endSkirmish() { if (G.skirmish) { G.skirmish.destroy(); G.skirmish = null; } if (G.fx) { G.fx.petKey = ''; G.fx.enemyCharge = null; } }
 function unmountSkirmish() {
   $('#puzzle-host').style.display = 'none'; $('#editor-host').style.display = '';
@@ -3816,7 +3846,7 @@ async function showResult(result) {
   const choiceEncounter = !!G.mcq;
   const puzzleEncounter = !!G.puzzle;
   G.lastResult = result;
-  G.fightOver = !!(result.solved || result.death);
+  G.fightOver = !!(result.solved || result.death); endDuel();
   G.declared = null;
   clearInterval(G.timer);
   await refresh();
@@ -3950,7 +3980,8 @@ async function showResult(result) {
       ${result.next_retest_days ? `<span class="tag">retest in ${result.next_retest_days}d</span>` : ''}
     </div>`;
 
-  html += worthHtml(result.skirmish);
+  html += worthHtml(result.skirmish && result.skirmish.rows ? result.skirmish : null) + adventureui.worldHtml((result.skirmish || {}).world);
+  if ((result.skirmish || {}).world) adventureui.feats(ADV, result.skirmish.world.feats, result.skirmish.world.bounties);
   if (result.analysis && result.analysis.narrative) {
     html += `<h3>WHAT HAPPENED</h3>
       <p>${markdownish(result.analysis.narrative)}</p>`;
@@ -4309,6 +4340,8 @@ function playStoryQueue() {
 }
 
 function returnToWorld() {
+  journey.returned();
+  endDuel(); if (G.overworld && G.overworld.wild) G.overworld.wild.calm(4.5);
   void drafts.flush();
   const fromBattle = G.screen === 'battle';
   clearInterval(G.timer);
@@ -4337,7 +4370,7 @@ function returnToWorld() {
   G.seal = null;
   audio.setIntensity(0);
   const region = currentRegion();
-  audio.play(region.music || 'overworld');
+  audio.play(journey.placeMusic(region));
   paintWorldSide();
   show('world');
   drainEscortNotices();
@@ -5336,6 +5369,7 @@ async function markWorld() {
   if (!(G.state?.cleared_bosses || []).length || G.state.run_open) { o.neighbours = []; return; }
   const roll = await api.rollCall().catch(() => null); if (o !== G.overworld || !roll) return;
   o.neighbours = [...(roll.freed || []), ...(roll.released || [])].filter(p => p.home === o.region.id).map(p => p.id);
+  if (o.neighbours.length) o.props = null;      // their stalls and their lamps go up with them
 }
 
 async function showCages(bossId) {
@@ -5358,6 +5392,7 @@ async function playAftermath(result) {
   for (const row of boss.escort_scenes || []) {
     const taker = (G.world?.bosses || []).find(b => b.id === row.boss);
     await story(stage.takenScene(row, currentRegion().id, taker ? `boss/${resolveBoss(taker.sprite)}` : ''));
+    journey.carryOff({ ...row, name: row.name || String(row.escort || '').split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ') });
   }
 }
 
@@ -7804,6 +7839,7 @@ async function mountMap() {
 const PARTY_CHILD = { destroy: () => partyui.leave() };
 
 function configureParty() {
+  journey.configure({ G, toast, story, refresh, syncWild, currentRegion, party: () => SCREENS.party() });
   configureTutor();
   partyui.configure({
     practiceRegion: region => startNext({region}),
@@ -7815,6 +7851,8 @@ function configureParty() {
     refresh: async () => { await refresh(); return G.state; },
     back: () => returnToWorld(),
     sfx: (name) => audio.sfx(name),
+    grown: () => ((G.state.adventure || {}).book || {}).evolved || (G.state.adventure || {}).evolved || [],
+    grow: journey.growPet,
   });
 }
 
@@ -8037,6 +8075,9 @@ const LEDGER = [
     blurb: 'Audio, accessibility, the sandbox, and your history.' },
   { id: 'town', label: 'THE TOWN SQUARE',
     blurb: 'The Mender, the smith, the shelf, and the assayer with her trials.' },
+  { id: 'board', label: 'NOTICE BOARD', blurb: 'Three jobs a day, your nemesis, and Kestrel.' },
+  { id: 'codex', label: 'THE CODEX', blurb: 'Every creature you have met, and what you know about it.' },
+  { id: 'feats', label: 'FEATS & TITLES', blurb: 'Odd things worth doing, and what to call yourself after.' },
   { id: 'hunt', label: 'THE HUNT',
     blurb: 'What roams this region, what it examines, and how long it would take.' },
   { id: 'sage', label: 'THE ONE WHO SITS HERE',
@@ -8214,7 +8255,14 @@ function paintLedger() {
 /* Every screen in the game, by name. The topbar carries five of them and the
  * ledger carries the rest; both arrive here, so there is exactly one place that
  * knows how to open anything. */
+/* What adventureui.js is lent. */
+const ADV = { mend: (m) => { const o = G.overworld, r = o.region, p = { x: o.player.x, y: o.player.y }; (o.mended ||= new Set()).add(r.id); o.load(r, o.tier, p); syncWild(); o.solvedNodes = new Set(JSON.parse(localStorage.getItem('gauntlet-nodes-' + r.id) || '[]')); void markWorld(); setTimeout(() => o.react('cache', { x: m.x + 1 + m.run / 2, y: m.y }), 400); }, panel, toast, modal, closeModal: () => closeModal(), sfx: (n) => audio.sfx(n), refresh: () => refresh(), state: () => G.state || {}, region: () => currentRegion().id, react: (k, m) => G.overworld.react(k, m),
+  face: (key, size) => { const im = stage.storyReady() && portraitHD(key, 192); if (!im) return null; const c = el('canvas'); c.width = c.height = 192; c.style.cssText = `width:${size}px;height:${size}px`; c.getContext('2d').drawImage(im, 0, 0); return c; },
+  rival: async () => { const p = await api.adventure('rival'); if (p.error) { toast('NOT YET', p.message || p.error); return; } enterBattle(p, { creature: 'kestrel' }); } };
 const SCREENS = {
+  codex: () => adventureui.paintCodex(ADV),
+  board: () => adventureui.paintBoard(ADV),
+  feats: () => adventureui.paintFeats(ADV),
   practice: () => mountWorldScreen(learningui, learningui.paintPractice),
   journal: () => mountWorldScreen(learningui, learningui.paintJournal),
   world: () => returnToWorld(),
@@ -8685,6 +8733,13 @@ async function boot() {
   // one thing overworld.js's budget is written to avoid.
   G.overworld.stateSource = () => huntui.stateFor(G.state);
   G.overworld.onEnter = onNodeEnter;
+  const W = G.overworld.wild;
+  W.allowed = () => G.screen === 'world' && !G.state?.run_open && !document.querySelector('#dialogue.show,#modal-bg.show,.story-layer,body.titling');
+  W.onMeet = (m) => { G.overworld.react('fight', m); onNodeEnter(m); };
+  W.onVent = (el) => { audio.sfx(el === 'COLD' ? 'ice_crack' : 'hit'); if (!G.vented) { G.vented = true; toast('MIND THE GROUND', 'It rings before it goes. Being caught slows you down for a moment.', 'red'); } };
+  W.onSpot = (m, key, row, quiet) => { try { audio.warCry(key, { family: row.element, tier: m.kind === 'elite' ? 'BOSS' : '', power: quiet ? .45 : .8 }); } catch (e) { /* silent */ } };
+  G.overworld.onSmash = async () => { audio.sfx('hit'); const r = await api.adventure('smash'); if (r.gold) { G.state.player.gold += r.gold; toast('GOLD', `${r.gold} in the wreckage.`, 'gold'); } };
+  adventureui.adventureStyle(); let tagAt = 0; const tagLoop = () => { if (G.screen === 'world') { W.paintTags($('#wild-tags')); if (++tagAt % 12 === 0) paintMinimap($('#minimap'), G.overworld, W); } requestAnimationFrame(tagLoop); }; tagLoop();
   G.overworld.onEscortCaption = showEscortCaption;
   /* THE SHAKE, HANDED TO A FILE THAT IS OWNED ELSEWHERE.
    *
@@ -8853,7 +8908,7 @@ function leaveTitle() {
     // a world running under it takes SPACE and the arrows out of the answer box.
     if (G.overworld) { G.overworld.resize(); if (G.screen === 'world') G.overworld.start(); }
     const region = currentRegion();
-    audio.play(region.music || 'overworld');
+    audio.play(journey.placeMusic(region));
   }, 520);
 }
 

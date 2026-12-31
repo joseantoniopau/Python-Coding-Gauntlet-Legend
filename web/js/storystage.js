@@ -67,6 +67,16 @@ export function takenScene(s, region, bossKey) {
   ]);
 }
 
+/* A COMPANION GROWS UP. */
+export function growScene(pet, region) {
+  const k = PET[pet.id] || pet.animal || pet.id, small = 'pet/' + k, big = 'evo/' + k, name = pet.name || 'It';
+  const said = [].concat(pet.said || pet.line || []).filter(Boolean);
+  return make('GROWN', region, [
+    { act: name.toUpperCase(), dark: .3, cast: [{ key: HERO, x: 420, y: 560 }, { key: small, x: 820, y: 566, s: 1.4, glow: WARM }], fx: ['dust'], zoom: [1, 1.06], focus: 740, lines: [say(`${name} stops walking. It has been carrying something for a while now, and it is done carrying it.`)] },
+    { act: 'GROWN', dark: .55, cast: [{ key: HERO, x: 380, y: 560 }, { key: big, alt: small, x: 820, y: 566, s: 1.35, glow: WARM, fadeIn: true, hop: true }], fx: ['free', 'hearts'], zoom: [1.06, 1.14], focus: 800, glows: [{ x: 820, y: 460, r: 420, col: 'rgba(255,215,130,.8)' }], lines: said.length ? said.map(l => say(l, name)) : [say(`${name} is what it was always going to be.`)] },
+  ]);
+}
+
 export const PET = { python: 'snake', velociraptor: 'raptor', stub: 'boar', barrow: 'beast', mimic: 'octopus' };
 /* A COMPANION DECIDES TO STAY. */
 export function petScene(row, region) {

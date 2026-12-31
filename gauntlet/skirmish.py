@@ -44,7 +44,7 @@ from __future__ import annotations
 import ast
 import re
 
-from . import counterspell, elements, sandbox, scaffold
+from . import adventure, counterspell, elements, sandbox, scaffold
 
 CAPABILITY = "SOLUTION"
 KINDS = frozenset({"CODE_BATTLE", "MISSING_RUNE", "DEBUG_BATTLE", "REFACTOR_QUEST"})
@@ -124,6 +124,21 @@ PET_SKILLS = {
     "tortoise": dict(name="Shell Up", text="Two wards, and it does not hurry.", does=("ward", "ward")),
     "barrow": dict(name="The Old Weight", text="Heals you, and breaks whatever it is hiding behind.", does=("heal", "break", "hit")),
     "mimic": dict(name="Whatever Was Needed", text="Becomes the answer to what the enemy is doing.", does=("interrupt", "hit", "heal")),
+}
+
+
+# ------------------------------------------------ what the enemy is made of
+# Every creature is a pattern that went wrong, so the pattern done right is what
+# it cannot stand. A line that uses it lands harder and cracks the shield.
+WEAK = {
+    "HASH_MAP": ("a dictionary", r"\{\}|\.get\(|\.items\(|defaultdict|Counter|\w\[[^\]:]+\]\s*[+-]?="),
+    "SET": ("a set", r"set\(|\.add\(|\bin\b"), "SLIDING_WINDOW": ("moving the window", r"left|right|start|while|max\(|min\("),
+    "TWO_POINTER": ("moving a pointer", r"left|right|\blo\b|\bhi\b|[+-]= 1"), "STACK": ("push and pop", r"\.append\(|\.pop\("),
+    "QUEUE": ("the queue", r"deque|popleft|\.append\("), "BFS": ("the queue", r"deque|popleft|\.append\("), "DFS": ("the recursive call", r"dfs|visit|\.pop\(|return"),
+    "TREE": ("left and right", r"\.left|\.right"), "RECURSION": ("the base case and the call", r"return"), "BINARY_SEARCH": ("the middle", r"mid|//\s*2"),
+    "MATRIX": ("rows and columns", r"row|col|\]\["), "HEAP": ("the heap", r"heap"), "PREFIX_SUM": ("the running total", r"total|prefix|\+="),
+    "SORTING": ("order", r"sort"), "DP": ("the table", r"dp|memo|cache|\+"), "STRING": ("text tools", r"\.(join|split|strip|lower|upper|replace)\(|\[::|f[\"']"),
+    "ARRAY": ("a loop", r"\bfor\b|\.append\("), "LANGUAGE": ("the return", r"return|="), "GREEDY": ("best so far", r"max\(|min\(|sort"), "INTERVALS": ("start and end", r"start|end|sort"),
 }
 
 
@@ -302,7 +317,7 @@ def candidates(problem, st: dict, count: int) -> list:
 # The fight
 # ==========================================================================
 
-def begin(problem, enc, *, region_element: str = "", affinities=(), boss: bool = False, phase: int = 0) -> dict:
+def begin(problem, enc, *, region_element: str = "", affinities=(), boss: bool = False, phase: int = 0, foe: dict | None = None, me: int = 1) -> dict:
     made = plan(problem)
     if not made["steps"]:
         return {}
@@ -310,12 +325,34 @@ def begin(problem, enc, *, region_element: str = "", affinities=(), boss: bool =
     # A boss outlasts the code it is made of, and a fight that opens without the
     # choices showing hits harder, so it is built to take more.
     hp = round(LINE_HP * n * ((1.0 if problem.difficulty in EARLY else 1.3) + (0.6 if boss else 0)))
-    st = {"v": 1, "problem": problem.id, **made, "i": 0, "hp": hp, "hp_max": hp, "over": 0, "typed": 0, "clicked": 0, "blind": 0, "streak": 0,
+    foe = foe or {}
+    rank = adventure.RANKS.get(foe.get("rank") or "common", adventure.RANKS["common"])
+    hp = round(hp * rank[0])
+    if foe.get("element") and not boss:
+        affinities = [foe["element"]]
+    st = {"v": 2, "problem": problem.id, **made, "i": 0, "hp": hp, "hp_max": hp, "over": 0, "typed": 0, "clicked": 0, "blind": 0, "streak": 0,
           "best": 0, "ward": 0, "shell": 0, "rage": 0, "opening": 0, "brand": [], "spell_used": False, "pet": 0, "counters": 0, "missed": 0,
           "open": problem.difficulty in EARLY, "by": {}, "foe": [], "beat": 0, "seq": 0, "boss": bool(boss), "phase": int(phase),
           "elements": [e for e in (affinities or [region_element]) if e] or [elements.NEUTRAL], "band": problem.difficulty}
+    weak = WEAK.get(problem.pattern)
+    shield = 2 + (problem.difficulty not in EARLY) + rank[4] + (3 if boss else 0)
+    st.update(rank=foe.get("rank") or "common", level=int(foe.get("level") or me), me=int(me), known=int(foe.get("known") or 0), style=foe.get("style") or "fill",
+              shield=shield, shield_max=shield, broken=0, limit=0, act=1, apt=0, breaks=0, limits=0, reflected=0, weak=[weak[0], weak[1]] if weak else [],
+              pack=_pack(st, problem, foe, boss))
+    if st["rank"] == "rival":
+        st["race"] = n + 3
     _next_intent(st)
     return st
+
+
+def _pack(st: dict, problem, foe: dict, boss: bool) -> list:
+    """Some of them bring company. Small, and in the way."""
+    if boss or problem.difficulty in ("GUIDED", "TUTORIAL") or foe.get("rank") in ("rival", "nemesis") or not foe.get("key"):
+        return []
+    roll = adventure._roll(problem.id, foe.get("marker", "")) % 100
+    n = (2 if roll < 12 else 1 if roll < 38 else 0) if problem.difficulty != "EASY" else (1 if roll < 25 else 0)
+    hp = max(8, st["hp_max"] // 6)
+    return [{"hp": hp, "hp_max": hp} for _ in range(n)]
 
 
 def _next_intent(st: dict) -> None:
@@ -337,7 +374,7 @@ def _live(rows):
     return [elements.StatusInstance.from_dict(r) for r in rows or () if r.get("id") in elements.STATUSES]
 
 
-def _hurt_foe(st: dict, base: int, element: str, ev: list, *, crit: bool = False, how: str = "") -> int:
+def _hurt_foe(st: dict, base: int, element: str, ev: list, *, crit: bool = False, how: str = "", apt: bool = False, chips: int = 0) -> int:
     foe = _live(st["foe"])
     defender = elements.Defender(element=st["elements"][0], statuses=foe, max_health=st["hp_max"], elements=tuple(st["elements"]))
     hit = elements.resolve_damage(base, element or elements.NEUTRAL, defender)
@@ -350,10 +387,83 @@ def _hurt_foe(st: dict, base: int, element: str, ev: list, *, crit: bool = False
         else:
             damage = max(1, damage // 2)
             st["shell"] -= 1
-    ev.append({"t": "hit", "damage": damage, "element": hit.attacker_element, "kind": hit.kind, "label": elements.MATCHUP_LABEL.get(hit.kind, ""), "crit": crit, "how": how})
+    k = adventure.power(st.get("me", 1), st.get("level", 1)) * (1 + (0.05 * st.get("known", 0) if st.get("known", 0) > 1 else 0)) * (1.5 if st.get("broken") else 1.0) * (1.4 if apt else 1.0)
+    damage = max(1, int(round(damage * k)))
+    # Company takes a click for its master. A line written by hand goes through everyone.
+    alive = [m for m in st.get("pack") or () if m["hp"] > 0]
+    if alive:
+        for m in alive if crit else alive[:1]:
+            m["hp"] = max(0, m["hp"] - max(6, damage // (2 if crit else 1)))
+            ev.append({"t": "minion", "i": st["pack"].index(m), "hp": m["hp"], "hp_max": m["hp_max"], "text": "One of them goes down." if not m["hp"] else ""})
+        if not crit:
+            damage = max(1, damage // 2)
+    ev.append({"t": "hit", "damage": damage, "apt": bool(apt), "element": hit.attacker_element, "kind": hit.kind, "label": elements.MATCHUP_LABEL.get(hit.kind, ""), "crit": crit, "how": how})
     _drain(st, damage)
     _react(st, element, ev)
+    _chip(st, chips + (hit.kind == "OPPOSED") + bool(crit) + bool(apt), ev)
+    _phase(st, ev)
     return damage
+
+
+def _chip(st: dict, n: int, ev: list) -> None:
+    """Shields. A weakness, a written line or the right idea each take one off,
+    and the turn the last one goes is the turn to spend everything."""
+    if n <= 0 or st.get("broken") or not st.get("shield") or st["hp"] <= 0:
+        return
+    st["shield"] = max(0, st["shield"] - n)
+    ev.append({"t": "chip", "left": st["shield"], "of": st["shield_max"]})
+    if st["shield"]:
+        return
+    st["broken"], st["shell"], st["breaks"] = 2, 0, st["breaks"] + 1
+    charge(st, 20)
+    if st.get("intent"):
+        st["intent"]["in"] = max(st["intent"]["in"], 1) + 2
+        st["rift"] = None
+    ev.append({"t": "shatter", "text": "BREAK. It cannot act, and for two turns everything you land hits half as hard again."})
+
+
+def _phase(st: dict, ev: list) -> None:
+    """A boss is three fights. Each one starts with a new shield."""
+    if not st.get("boss") or st["hp"] <= 0:
+        return
+    act = 3 if st["hp"] <= st["hp_max"] / 3 else 2 if st["hp"] <= st["hp_max"] * 2 / 3 else 1
+    if act <= st.get("act", 1):
+        return
+    st["act"], st["broken"] = act, 0
+    st["shield"] = st["shield_max"] = st["shield_max"] + 1
+    st["elements"] = st["elements"][1:] + st["elements"][:1]
+    st["foe"], st["rage"] = [], 1
+    ev.append({"t": "phase", "n": act, "text": "It stops pretending. New shield, and it is angry." if act == 2 else "The last of it. Everything it has left."})
+    if st.get("ally") and act == 2:
+        st["ally"] = False
+        blow = max(6, st["hp_max"] // 8)
+        _drain(st, blow)
+        ev.append({"t": "ally", "damage": blow, "text": "Kestrel drops out of nowhere. “You looked busy.”"})
+
+
+def charge(st: dict, n: int) -> None:
+    st["limit"] = min(100, st.get("limit", 0) + int(n))
+
+
+LIMITS = {
+    "analyst": "The Whole Argument", "berserker": "First Draft, Last Word", "archivist": "Everything Ever Read", "warden": "Nothing Gets Past",
+    "artificer": "Built To Do This", "seer": "Seen Coming", "": "Stand and Deliver",
+}
+
+
+def limit(st: dict, name: str, element: str, ev: list, *, pet: str = "") -> dict:
+    """The move you have been building all fight. Everyone joins in on a break."""
+    if st.get("limit", 0) < 100:
+        return {"error": "not ready", "message": "Your limit is not full yet. Written lines, broken spells and hits you take all fill it."}
+    st["limit"], st["limits"] = 0, st["limits"] + 1
+    together = bool(st.get("broken"))
+    ev.append({"t": "limit", "name": name, "together": together, "pet": pet if together else "", "element": element,
+               "text": f"{name}." + (" It is wide open, and everybody goes in at once." if together else "")})
+    for m in st.get("pack") or ():
+        m["hp"] = 0
+    _hurt_foe(st, max(22, st["hp_max"] // (3 if together else 4)), element, ev, crit=True, how="limit", chips=2)
+    _spent(st, ev)
+    return {}
 
 
 def _drain(st: dict, damage: int) -> None:
@@ -394,6 +504,8 @@ def countered(st: dict, ev: list, by: str) -> None:
     was = INTENTS[st["intent"]["id"]]["name"]
     st["counters"] += 1
     st["opening"] = 1
+    charge(st, 15)
+    _chip(st, 1, ev)
     st["gain"] = st.get("gain", 0) + 3
     ev.append({"t": "counter", "name": was, "by": by, "text": f"{by} answers {was}. It never happens, and your next strike lands on an opening."})
     _next_intent(st)
@@ -411,6 +523,8 @@ def strike(problem, st: dict, text: str, how: str, *, element: str, bond_element
     st["spell_used"] = False
     if not ok:
         st["streak"], st["missed"] = 0, st["missed"] + 1
+        if st.get("race"):
+            st["race"] = max(0, st["race"] - 2)
         return {"ok": False, "events": ev, "why": why or "Nothing was written."}
     st["by"][str(here)] = how
     st["clicked" if how == "click" else "typed"] += 1
@@ -422,7 +536,12 @@ def strike(problem, st: dict, text: str, how: str, *, element: str, bond_element
         base, st["opening"] = int(base * 1.5), 0
     if st["brand"]:
         element = st["brand"].pop(0)
-    _hurt_foe(st, base, element, ev, crit=how != "click", how=how)
+    apt = bool(st.get("weak") and re.search(st["weak"][1], text))
+    st["apt"] = st.get("apt", 0) + apt
+    charge(st, 8 if how == "click" else 18)
+    if st.get("race"):
+        st["race"] = max(0, st["race"] - 1)
+    _hurt_foe(st, base, element, ev, crit=how != "click", how=how, apt=apt)
     st["pet"] = min(PET_FULL, st["pet"] + (1 if how == "click" else 2))
     st["gain"] = st.get("gain", 0) + FOCUS[how]
     st["i"] += 1
@@ -494,6 +613,11 @@ def beat(st: dict, ev: list) -> None:
         if tick["damage"]:
             _drain(st, tick["damage"])
             ev.append({"t": "foe_dot", "damage": tick["damage"], "text": " ".join(tick["lines"][:2])})
+    if st.get("broken"):
+        st["broken"] -= 1
+        if not st["broken"]:
+            st["shield"] = st["shield_max"]
+            ev.append({"t": "mended", "text": "It gets its guard back up."})
     if _spent(st, ev):
         return
     st["intent"]["in"] -= 1
@@ -507,8 +631,8 @@ def open_rift(st: dict, ev: list) -> None:
     """The enemy's spell, as code, with a piece missing. One attempt."""
     row = counterspell.pick(st["intent"]["id"], "BOSS" if st["boss"] else st["band"], st.setdefault("read", []), f"{st['problem']}:{st['seq']}")
     st["read"] = (st["read"] + [row["id"]])[-12:]
-    st["rift"] = {"id": row["id"], "at": 0.0, "seconds": counterspell.WINDOW.get(st["band"], 20)}
-    ev.append({"t": "rift", "text": "Its spell is Python, and there is a piece missing."})
+    st["rift"] = {"id": row["id"], "at": 0.0, "seconds": counterspell.WINDOW.get(st["band"], 20), "style": st.get("style", "fill")}
+    ev.append({"t": "rift", "text": counterspell.STYLE_SAYS[st["rift"]["style"]]})
 
 
 def seal_rift(st: dict, text: str, how: str, now: float, ev: list, *, timed: bool = True) -> dict:
@@ -518,13 +642,14 @@ def seal_rift(st: dict, text: str, how: str, now: float, ev: list, *, timed: boo
         return {"ok": False, "why": "There is nothing being cast."}
     row = counterspell.BY_ID[rift["id"]]
     late = timed and rift["at"] and now - rift["at"] > rift["seconds"] + counterspell.GRACE
-    ok = not late and counterspell.fills(row, text)
+    ok = not late and counterspell.answers(row, text, rift.get("style", "fill"))
     out = {"ok": ok, "late": bool(late), "why": row["why"], "answer": row["answer"], "code": row["code"].replace(counterspell.HOLE, row["answer"], 1), "makes": repr(row["makes"])}
     if ok:
         element = INTENTS[st["intent"]["id"]]["element"]
         countered(st, ev, "You" if how == "click" else "Your own line")
         if how != "click":
             st["pet"] = min(PET_FULL, st["pet"] + 1)
+            st["reflected"] = st.get("reflected", 0) + 1
             _hurt_foe(st, 14, OPPOSED_BY.get(element, elements.NEUTRAL), ev, crit=True, how="return")
             _spent(st, ev)
     else:
@@ -648,6 +773,10 @@ def reward(st: dict | None, band: str, *, raw: bool) -> dict:
             rows.append(("OVERKILL", 0.1))
         if not st["missed"]:
             rows.append(("NO MISTAKES", 0.1))
+        if st.get("breaks"):
+            rows.append((f"{st['breaks']} SHIELD{'S' if st['breaks'] > 1 else ''} BROKEN", min(0.15, 0.05 * st["breaks"])))
+        if st.get("limits"):
+            rows.append(("LIMIT MOVE", 0.05))
     return {"multiplier": round(1 + sum(v for _, v in rows), 3), "rows": [{"name": n, "bonus": v} for n, v in rows]}
 
 
@@ -686,7 +815,8 @@ def view(problem, st: dict, *, options: bool = True) -> dict:
                 "gloss": "" if done else gloss(st["parts"][at]["text"]), "open": bool(st["open"]), "code": join(st["parts"]) if done else "",
                 "sofar": "\n".join(" " * r["indent"] + r["text"] for r in rows if r["text"]),
                 "options": candidates(problem, st, 3 if st["band"] in ("GUIDED", "TUTORIAL") else 4) if options and st["open"] and not done else [],
-                "hits": HIT})
+                "hits": HIT, "style": st.get("style", "fill"), "weak": (st.get("weak") or [""])[0], "pack": st.get("pack") or [],
+                **{k: st.get(k, 0) for k in ("level", "me", "known", "shield", "shield_max", "broken", "limit", "act", "race")}, "rank": st.get("rank", "common")})
     if intent:
         spec = INTENTS[intent["id"]]
         answers = [s for s, v in SPELLS.items() if intent["id"] in v["counter"]] + ["breakpoint"]

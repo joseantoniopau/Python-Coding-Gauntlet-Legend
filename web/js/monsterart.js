@@ -3206,6 +3206,15 @@ export function elementOf(region) {
 }
 
 /** What lives in a region, in roster order. Always at least two names. */
+/** KIN: creatures that only exist as paintings, and the animal whose pixels stand
+ *  in for them on the classic set. The early regions had two animals between
+ *  them; now they have a population. */
+export const KIN = { mossling: 'tuftling', quillfox: 'tuftling', puddlewisp: 'straywisp', thistleback: 'tuftling', gourdling: 'tuftling', hedgeknight: 'tilewight',
+  briarbear: 'mirelord', crowned_stag: 'memoriam', clay_sentinel: 'memoriam', brass_duelist: 'thunderhorn', scarecrow_king: 'memoriam', library_owl: 'mirelord' };
+const LOCALS = { python_village: ['tuftling', 'mossling', 'quillfox', 'puddlewisp'], fields_of_syntax: ['fieldadder', 'thistleback', 'gourdling', 'hedgeknight', 'tuftling'],
+  binary_tree_canopy: ['leafmonkey', 'dartwren', 'quillfox', 'mossling'], dp_ruins: ['gildscarab', 'tilewight', 'hedgeknight'], coding_coliseum: ['sandjackal', 'sanddervish', 'hedgeknight', 'rodwalker'] };
+const CHAMPIONS = { python_village: 'scarecrow_king', fields_of_syntax: 'briarbear', stringwood_labyrinth: 'library_owl', binary_tree_canopy: 'crowned_stag', dp_ruins: 'clay_sentinel', coding_coliseum: 'brass_duelist' };
+export const localsOf = (region) => [...(own(LOCALS, region) || []), ...(own(CHAMPIONS, region) ? [CHAMPIONS[region]] : [])];
 export function rosterFor(region) {
   return own(BIOME_ROSTER, biomeOf(region)) || BIOME_ROSTER.grass;
 }
@@ -3317,7 +3326,7 @@ export function resolveMonster(name, opts) {
   const raw = (name && typeof name === 'object')
     ? (name.sprite || name.monster || name.key || name.id || name.name || '')
     : name;
-  const k = strip(raw);
+  const k = own(KIN, String(raw)) || strip(raw);
   const biome = biomeOf(o.region || (name && typeof name === 'object' ? name.region : ''));
   const hit = own(INDEX, k);
 
@@ -3411,10 +3420,11 @@ export function pickFor(region, seed) {
 export function markerCreature(region, marker) {
   if (!marker) return '';
   let n = 0x811c9dc5; for (const c of String(marker.id)) { n ^= c.charCodeAt(0); n = Math.imul(n, 0x01000193) >>> 0; }
-  return (marker.kind === 'elite' && eliteKeyFor(region)) || pickFor(region, n);
+  if (marker.kind === 'elite') return own(CHAMPIONS, region) || eliteKeyFor(region) || pickFor(region, n);
+  const local = own(LOCALS, region); return local ? local[n % local.length] : pickFor(region, n);
 }
 /** What to call it. An apex has a name of its own; an animal is what it is. */
-const SPOKEN = { fieldadder: 'Field Adder', stormram: 'Storm Ram', webstalker: 'Web Stalker', lashvine: 'Lash Vine', spinetoad: 'Spine Toad', gravelape: 'Gravel Ape', drillgrub: 'Drill Grub', chiselmite: 'Chisel Mite', stiltheron: 'Stilt Heron', rimewolf: 'Rime Wolf', snowshrike: 'Snow Shrike', frostcairn: 'Frost Cairn', plinthguard: 'Plinth Guard', leafmonkey: 'Leaf Monkey', gildscarab: 'Gild Scarab', tilewight: 'Tile Wight', icemantis: 'Ice Mantis', sandjackal: 'Sand Jackal', sanddervish: 'Sand Dervish', skullswarm: 'Skull Swarm', vaultbat: 'Vault Bat', hoarcolossus: 'Hoar Colossus', kilnwalker: 'Kiln Walker', spirewyrm: 'Spire Wyrm' };
+const SPOKEN = { quillfox: 'Quill Fox', puddlewisp: 'Puddle Wisp', hedgeknight: 'Hedge Knight', briarbear: 'Briar Bear', crowned_stag: 'Crowned Stag', clay_sentinel: 'Clay Sentinel', brass_duelist: 'Brass Duelist', scarecrow_king: 'Scarecrow King', library_owl: 'Library Owl', fieldadder: 'Field Adder', stormram: 'Storm Ram', webstalker: 'Web Stalker', lashvine: 'Lash Vine', spinetoad: 'Spine Toad', gravelape: 'Gravel Ape', drillgrub: 'Drill Grub', chiselmite: 'Chisel Mite', stiltheron: 'Stilt Heron', rimewolf: 'Rime Wolf', snowshrike: 'Snow Shrike', frostcairn: 'Frost Cairn', plinthguard: 'Plinth Guard', leafmonkey: 'Leaf Monkey', gildscarab: 'Gild Scarab', tilewight: 'Tile Wight', icemantis: 'Ice Mantis', sandjackal: 'Sand Jackal', sanddervish: 'Sand Dervish', skullswarm: 'Skull Swarm', vaultbat: 'Vault Bat', hoarcolossus: 'Hoar Colossus', kilnwalker: 'Kiln Walker', spirewyrm: 'Spire Wyrm' };
 export const creatureName = (key) => own(APEX_NAMES, key) || own(SPOKEN, key) || String(key || '').replace(/_/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
 
 /* ------------------------------------------------------------- grid surgery

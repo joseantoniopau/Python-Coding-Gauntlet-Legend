@@ -16,6 +16,7 @@
  */
 import { BattleStageHD } from './hd2d/battle.js';
 import { loadActors, actorsReady, actor, drawActor, heroPose as hdHeroPose } from './hd2d/actors.js';
+import { flair } from './hd2d/wardrobe.js';
 import { graphics } from './hd2d/prefs.js';
 import { moodAt } from './hd2d/mood.js';
 import * as pixel from './pixel.js';
@@ -702,7 +703,8 @@ export class BattleFX {
       this.hd.scene(rid, { boss: this.scene.boss }).then(() => this._resize());
       const e = this.scene.enemy;
       this.hdEnemy = this.scene.boss ? 'boss/' + bosses.resolveBoss(e.sprite)
-        : 'mob/' + monsterart.monsterKeyFor(e.sprite || e.name || '', { region: rid });
+        : e.sprite === 'kestrel' ? 'folk/kestrel' : 'mob/' + (monsterart.KIN[e.sprite] ? e.sprite : monsterart.monsterKeyFor(e.sprite || e.name || '', { region: rid }));
+      this.pack = []; this.limitCut = null; this.dizzy = 0; this.ghosts = [];
     }
     this.bossFrame = 0;
     this.bossState = 'idle';
@@ -739,7 +741,7 @@ export class BattleFX {
     // regions' metal for is the thing in the hand on the stage — not a recoloured
     // rusty blade. Falls back the moment anything about that is missing.
     this.gear = (gear && gear.weapon) ? gear : null;
-    this.heroTint = tint;
+    this.heroTint = tint; this.flair = flair(tint);
     this.emote = 'neutral';
     this.emoteUntil = 0;
     this._buildHero();
@@ -1342,6 +1344,7 @@ export class BattleFX {
         this.combatPose = e.crit ? 'victory' : 'strike'; this.combatUntil = this.clock + (e.crit ? 0.16 : 0.55); this.heroLunge = this._amp(e.crit ? 4 : 26);
         if (e.crit && !q) { this.effects.push(this._charge(col, '#ffe8a0', 0.18, 0.4)); await this._wait(this._t(0.15)); if (!this.el) return this; }
         this.combatPose = 'strike'; this.combatUntil = this.clock + 0.55; this.heroLunge = this._amp(e.crit ? 46 : 30);
+        this._legendSwing(e.crit);
         this.effects.push(this._arc(col, e.crit ? '#fff2c8' : col, e.crit ? 0.36 : 0.26, e.crit ? 0.7 : 0.15)); this._throwLight(STAGE.enemyX - 10, foeY, e.crit ? '#ffe2a0' : col, e.crit ? 1.3 : 0.6);
       }
       if (e.crit) this._sfx('crit');
@@ -1362,8 +1365,36 @@ export class BattleFX {
     else if (e.t === 'foe_dot' || e.t === 'you_dot') { this.statusTick({ damage: e.damage, element: 'POISON', side: e.t === 'foe_dot' ? 'enemy' : 'hero', label: 'still in it' }); await this._wait(this._t(0.18)); }
     else if (e.t === 'rift') { this.enemyCharge = { colour: col, t: 0 }; this._throwLight(STAGE.enemyX - 18, foeY - 10, col, 1.2); this._sfx('boss'); }
     else if (e.t === 'broken') { this._chip('spent', '#ffd98f', STAGE.enemyX, STAGE.ground - 84); this.setEmote('delighted', 1.4); this._sfx('victory'); }
+    else if (e.t === 'chip') { this.effects.push(this._ring(STAGE.enemyX, foeY, '#9fd8ff', 34, 0.35)); this.burst({ x: STAGE.enemyX - 10, y: foeY, colour: '#cfe9ff', count: q ? 3 : 9, power: 80, gravity: 240, life: 0.5 }); this._sfx('tick'); }
+    else if (e.t === 'shatter') { this._sfx('shatter');
+      this._chip('break!', '#ffffff', STAGE.enemyX, STAGE.ground - 100); this.flash = 1; this.dizzy = 99; this.enemyCharge = null; this.enemyHurt = 1; this.knock = this._amp(22);
+      for (const [r, c] of [[90, '#ffffff'], [64, '#9fd8ff'], [40, '#ffe9a8']]) this.effects.push(this._ring(STAGE.enemyX, foeY, c, r, 0.6));
+      this.burst({ x: STAGE.enemyX, y: foeY - 8, colour: '#dff2ff', count: q ? 8 : 60, power: 190, gravity: 260, life: 1 }); this._throwLight(STAGE.enemyX, foeY, '#dff2ff', 2.2); this.shake(13); this._sfx('crit'); await this._wait(this._t(0.55)); }
+    else if (e.t === 'mended') this.dizzy = 0;
+    else if (e.t === 'minion') { const m = this.pack[e.i]; if (m) { m.hp = e.hp; m.hurt = 1; if (e.hp <= 0) this.burst({ x: m.x, y: STAGE.ground - 16, colour: '#efe2c0', count: q ? 4 : 20, power: 90, gravity: 160, life: 0.7 }); } await this._wait(this._t(0.12)); }
+    else if (e.t === 'limit') { this._sfx('limit'); await this._limit(e, col); }
+    else if (e.t === 'phase') { this.bossPhase = Math.max(this.bossPhase || 0, e.n - 1); this._warmPhase && this.scene.boss && this._warmPhase(this.bossPhase); this.flash = 1; this.dizzy = 0; this._chip(e.n === 2 ? 'second wind' : 'last stand', '#ff9a7a', STAGE.enemyX, STAGE.ground - 120); for (let i = 0; i < 3; i++) this.effects.push(this._ring(STAGE.enemyX, foeY, i ? '#ff5a3c' : '#ffffff', 60 + i * 34, 0.7)); this.burst({ x: STAGE.enemyX, y: foeY, colour: '#ff7a4a', count: q ? 8 : 70, power: 200, gravity: -40, life: 1.2 }); this._throwLight(STAGE.enemyX, foeY, '#ff5a3c', 2.4); this.shake(14); this._sfx('boss'); await this._wait(this._t(0.7)); }
+    else if (e.t === 'ally') { this.ally = { t: 0 }; this._sfx('spell'); await this._wait(this._t(0.45)); this.enemyHurt = 1; this.damageNumber(e.damage, { kind: DAMAGE_KIND.CRIT }); this.setEnemyHp(this.hp - e.damage); this.shake(9); this.effects.push(this._arc('#9be07f', '#fff', 0.4, 0.8)); await this._wait(this._t(0.4)); }
     else if (e.t === 'rage') { this.effects.push(this._ring(STAGE.enemyX, foeY, '#ff7a50', 54, 0.6)); this.shake(5); }
     return this;
+  }
+  /* What a legendary weapon leaves in the air: its own colour, twice as wide,
+   * and a wave that goes on past the enemy. */
+  _legendSwing(crit) {
+    const f = this.flair && this.flair.weapon; if (!f) return; const q = this.reducedMotion, y = STAGE.ground - 40; this._sfx('legend');
+    this.effects.push(this._arc(f.colour, '#ffffff', crit ? 0.55 : 0.42, crit ? 1 : 0.7), this._sweep(f.colour, 0.5)); this._throwLight(STAGE.heroX + 40, y, f.colour, crit ? 2 : 1.3);
+    if (!q) this.burst({ x: STAGE.heroX + 46, y, colour: f.colour, count: crit ? 44 : 22, power: 150, gravity: f.mythic ? -60 : 90, life: 0.9 });
+    if (f.mythic && !q) this.effects.push(this._ring(STAGE.enemyX, y, f.colour, 74, 0.6));
+  }
+  /* The limit. The room goes dark, the name goes up, and everybody goes in. */
+  async _limit(e, col) {
+    const q = this.reducedMotion, y = STAGE.ground - 40, c = (this.flair && this.flair.weapon && this.flair.weapon.colour) || col;
+    this.limitCut = { t: 0, name: e.name, colour: c, together: e.together }; this.combatPose = 'victory'; this.combatUntil = this.clock + 1.2; this._sfx('boss');
+    if (!q) this.effects.push(this._charge(c, '#ffffff', 0.7, 0.9)); await this._wait(this._t(0.85)); if (!this.el) return;
+    if (e.pet && this.petKey) { this.petRun = { t: 0, colour: c }; await this._wait(this._t(0.3)); }
+    const n = q ? 1 : e.together ? 7 : 5;
+    for (let i = 0; i < n; i++) { this.combatPose = i % 2 ? 'cast' : 'strike'; this.combatUntil = this.clock + 0.3; this.heroLunge = this._amp(40 + i * 5); this.effects.push(this._arc(i % 2 ? '#ffffff' : c, c, 0.26, 0.9)); this._throwLight(STAGE.enemyX, y, c, 1.4); this.enemyHurt = 1; this.shake(4 + i); this._sfx('hit'); await this._wait(this._t(0.11)); if (!this.el) return; }
+    this.flash = 1; for (const r of [120, 84, 50]) this.effects.push(this._ring(STAGE.enemyX, y, r === 84 ? '#ffffff' : c, r, 0.7)); this.burst({ x: STAGE.enemyX, y, colour: c, count: q ? 10 : 90, power: 230, gravity: 80, life: 1.2 }); this.shake(18);
   }
   _chip(text, colour, x, y) { this.chips.push({ text: String(text).toUpperCase(), colour, x, y, tx: x, ty: y - 14, t: 0, dur: this.reducedMotion ? 0.9 : 1.3 }); }
 
@@ -2397,6 +2428,7 @@ export class BattleFX {
     if (this.enemyHurt) this.enemyHurt = Math.max(0, this.enemyHurt - dt * 2.6);
     if (this.enemyCharge) this.enemyCharge.t += dt;
     if (this.petRun && (this.petRun.t += dt) > 0.95) this.petRun = null;
+    if (this.limitCut && (this.limitCut.t += dt) > 1.7) this.limitCut = null; if (this.ally && (this.ally.t += dt) > 1.1) this.ally = null; for (const m of this.pack || []) { m.hurt = Math.max(0, (m.hurt || 0) - dt * 3); if (m.hp <= 0) m.gone = Math.min(1, (m.gone || 0) + dt * 2.2); }
     this.comboGlow = Math.max(0, this.comboGlow - dt * 1.4);
     this.heroLunge *= Math.pow(0.004, dt);
     if (this.heroLunge < 0.1) { this.heroLunge = 0; this.heroPose = 0; }
@@ -2504,6 +2536,11 @@ export class BattleFX {
     this._drawTint(ctx);
     this._drawBanner(ctx);
     this._drawBossCard(ctx);
+    if (this.scene.boss && this.bossPhase > 0) {      // the room takes its side
+      const p = this.bossPhase, a = Math.min(.42, .16 * p + (this.reducedMotion ? 0 : Math.sin(this.clock * (1.4 + p * .7)) * .04)), g = ctx.createRadialGradient(STAGE.enemyX - 60, STAGE.ground - 60, 70, STAGE.enemyX - 60, STAGE.ground - 60, 300);
+      g.addColorStop(0, 'rgba(120,10,20,0)'); g.addColorStop(1, p > 1 ? `rgba(150,10,40,${a})` : `rgba(140,50,10,${a})`); ctx.save(); ctx.fillStyle = g; ctx.fillRect(-120, -40, 520, 320);
+      if (!this.reducedMotion) for (let i = 0; i < 6 * p; i++) { const u = (this.clock * (.18 + (i % 5) * .03) + i * .173) % 1; this._mote(ctx, (i * 97 + Math.sin(this.clock + i) * 12) % 256, STAGE.ground + 8 - u * 150, p > 1 ? '#ff5a7a' : '#ff9a4c', Math.sin(u * Math.PI) * .7); } ctx.restore();
+    }
     this._drawPhaseCard(ctx);
     if (hd) this._renderHD(this._dt || 0.016);
   }
@@ -2573,9 +2610,9 @@ export class BattleFX {
       if (this.hdLive) {
         const key = hdHeroPose(this.heroTint, pose), a = key && actor(key);
         if (a) {
-          this._shadow(ctx, x, 46, 0.42);
+          this._shadow(ctx, x, 46, 0.42); this._aura(ctx, x);
           drawActor(ctx, key, x, STAGE.ground + 1, HD_ROWS * 1.8 * (a.rel || 1), {
-            time: this.clock, still: this.reducedMotion, life: pose === 'ready' ? 1 : 0.35, lean: this.heroLunge * 0.004 });
+            time: this.clock, still: this.reducedMotion, life: pose === 'ready' ? 1 : 0.35, lean: this.heroLunge * 0.004, shine: !this.reducedMotion && this.flair && this.flair.any ? (this.flair.pieces[0] || this.flair.weapon.colour) : '' });
           return;
         }
       }
@@ -2627,15 +2664,18 @@ export class BattleFX {
     const e = this.scene.enemy;
     this.hdTop = 0;
     if (this.hdLive && actor(this.hdEnemy)) {
-      const a = actor(this.hdEnemy), wide = a.w / a.h;
+      const strike = (this.enemyLunge || 0) > 0.22 && actor(this.hdEnemy + '@a'), key = strike ? this.hdEnemy + '@a' : this.hdEnemy, a0 = actor(this.hdEnemy), a = strike || a0, wide = a0.w / a0.h;
       // Bosses fill the frame; everything else keeps its size against the hero.
-      const h = Math.min(this.scene.boss ? 132 : HD_ROWS * (a.tall || 1.7) * 1.06, (this.scene.boss ? 150 : 118) / wide);
+      const h = Math.min(this.scene.boss ? 122 : HD_ROWS * (a.tall || 1.7) * 1.06, (this.scene.boss ? 150 : 118) / wide) * (this.foeScale || 1);
+      this._drawPack(ctx);
       const x = STAGE.enemyX + this.knock + (this.scene.boss ? 4 : 0) - (this.enemyLunge || 0) * (this.scene.boss ? 34 : 58);
       this._shadow(ctx, x, h * wide * 0.72, 0.42 * this.enemyAlpha * (a.air ? 0.6 : 1));
       const rage = this.scene.boss ? this.bossPhase : 0;
-      this.hdBox = drawActor(ctx, this.hdEnemy, x, STAGE.ground + 1, h, { time: this.clock * (1 + rage * 0.25), still: this.reducedMotion,
-        flash: this.flash * 0.9, alpha: this.enemyAlpha, lean: this.knock * 0.006 - (this.enemyLunge || 0) * 0.16 + (this.enemyHurt || 0) * 0.07, squash: this.flash * 0.05 + (this.enemyHurt || 0) * 0.05, seed: 3, life: this.scene.boss ? 1.25 : 1 });
+      if (this.eliteGlow) this._eliteGlow(ctx, x, h);
+      this.hdBox = drawActor(ctx, key, x, STAGE.ground + 1, h * (strike ? a.rel || 1 : 1), { flip: key === 'folk/kestrel' ? false : undefined, time: this.clock * (1 + rage * 0.25), still: this.reducedMotion,
+        flash: this.flash * 0.9, alpha: this.enemyAlpha, lean: (this.dizzy ? Math.sin(this.clock * 3) * 0.05 + 0.06 : 0) + this.knock * 0.006 - (this.enemyLunge || 0) * 0.16 + (this.enemyHurt || 0) * 0.07, squash: this.flash * 0.05 + (this.enemyHurt || 0) * 0.05, seed: 3, life: this.scene.boss ? 1.25 : 1 });
       if (this.hdBox) this.hdTop = this.hdBox.y;
+      if (this.dizzy && !this.reducedMotion && this.hdBox) for (let i = 0; i < 5; i++) { const t = this.clock * 3 + i * 1.257, sx = x + Math.cos(t) * 17, sy = this.hdBox.y - 3 + Math.sin(t) * 4; ctx.fillStyle = Math.sin(t) > 0 ? '#ffe98a' : '#c9a63c'; ctx.fillRect(sx - 1.5, sy - .5, 3, 1); ctx.fillRect(sx - .5, sy - 1.5, 1, 3); }
       if (this.scene.boss) this.lastBossBlit = null;
       return;
     }
@@ -2707,14 +2747,43 @@ export class BattleFX {
       if (!this.reducedMotion) for (let i = 0; i < 12; i++) { const p = (c.t * 0.9 + i / 12) % 1, a = i * 2.4 + c.t, d = (1 - p) * 34; ctx.fillStyle = withAlpha(c.colour, p); ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.7, 0.8 + p, 0, 7); ctx.fill(); }
       ctx.restore();
     }
-    const p = this.petRun, key = this.petKey;
-    if (p && key && this.hdLive && actor(key)) {
-      const t = p.t / 0.95, out = t < 0.42 ? easeOut(t / 0.42) : 1 - easeIn((t - 0.42) / 0.58), x = lerp(STAGE.heroX - 34, STAGE.enemyX - 24, out), hop = Math.abs(Math.sin(t * Math.PI * 3)) * 9;
-      this._shadow(ctx, x, 20, 0.3); drawActor(ctx, key, x, STAGE.ground + 1 - hop, 30, { time: this.clock, still: this.reducedMotion, life: 1, flip: t >= 0.42, lean: 0.12, alpha: Math.min(1, (1 - t) * 6, t * 9) });
-    } else if (key && this.hdLive && actor(key) && this.scene) {
-      this._shadow(ctx, STAGE.heroX - 34, 18, 0.3); drawActor(ctx, key, STAGE.heroX - 34, STAGE.ground + 1, 26, { time: this.clock + 0.7, still: this.reducedMotion, life: 1 });
-    }
+    if (this.ally && this.hdLive && actor('folk/kestrel')) { const t = this.ally.t / 1.1, k = t < 0.4 ? easeOut(t / 0.4) : 1, up = t > 0.75 ? (t - 0.75) * 4 : 0; drawActor(ctx, 'folk/kestrel', lerp(-20, STAGE.enemyX - 26, k), STAGE.ground + 1 - Math.sin(k * Math.PI) * 46 - up * 60, 52, { time: this.clock, flip: true, lean: 0.2 * (1 - k), alpha: 1 - up }); }
+    this._drawPet(ctx);
+    if (this.limitCut) { const c = this.limitCut, a = Math.min(1, c.t * 5, (1.7 - c.t) * 3), W = STAGE.w || 320; ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(4,5,16,.62)'; ctx.fillRect(-60, -60, 640, 460); const y = STAGE.ground - 92, g = ctx.createLinearGradient(0, 0, 260, 0); g.addColorStop(0, withAlpha(c.colour, 0)); g.addColorStop(0.4, withAlpha(c.colour, 0.85)); g.addColorStop(1, withAlpha(c.colour, 0)); ctx.fillStyle = g; ctx.fillRect(-20 + c.t * 26, y - 11, 300, 20); ctx.font = 'bold 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText(c.name, 112 + c.t * 10, y + 4); ctx.fillStyle = '#fff'; ctx.fillText(c.name, 112 + c.t * 10, y + 4); ctx.restore(); }
   }
+  /* Twelve companions and no two of them fight the same way. */
+  _drawPet(ctx) {
+    const base = this.petKey; if (!base || !this.hdLive || !this.scene || !actor(base)) return; const kind = base.split('/')[1], grown = this.petGrown && actor('evo/' + kind), rest = grown ? 'evo/' + kind : base, act = !grown && actor(base + '@a') ? base + '@a' : rest;
+    const size = grown ? 40 : 28, h = (k) => size * ((actor(k).tall || 1) / (actor(rest).tall || 1)) * (actor(k).rel || 1), hx = STAGE.heroX - 34, ex = STAGE.enemyX - 22, G = STAGE.ground + 1, p = this.petRun;
+    if (!p) { this._shadow(ctx, hx, size * .7, 0.3); if (grown) this._mote(ctx, hx, G - size * .5, '#ffe2a0', 0.5); drawActor(ctx, rest, hx, G, h(rest), { time: this.clock + 0.7, still: this.reducedMotion, life: 1.3, flip: true }); return; }
+    const t = Math.min(1, p.t / 0.95), away = t < 0.45, k = away ? easeOut(t / 0.45) : 1 - easeIn((t - 0.45) / 0.55), arc = Math.sin(Math.min(1, t / 0.45) * Math.PI); let x = lerp(hx, ex, k), y = G, lean = 0.1, spin = 0;
+    if (/crow|nautilus/.test(kind)) { y -= away ? 40 * (1 - k) + arc * 26 : 34 * (1 - k); lean = 0.28; }                   // dives out of the air
+    else if (/jaguar|raptor|beast|llama/.test(kind)) y -= away ? arc * 30 : Math.abs(Math.sin(t * 9)) * 6;                 // a leap
+    else if (/penguin/.test(kind)) lean = 0.02;                                                                           // on its belly, fast
+    else if (/boar|tortoise/.test(kind)) { y -= Math.abs(Math.sin(t * 26)) * 2; lean = 0.2; }                             // head down
+    else if (/octopus|axolotl/.test(kind)) { x = lerp(hx, hx + 26, Math.sin(t * Math.PI)); }                               // stays, and throws
+    else if (/snake/.test(kind)) lean = 0.12 + Math.sin(t * 20) * 0.05;
+    const key = t < 0.62 ? act : rest, o = { time: this.clock, still: this.reducedMotion, life: 1, flip: away || t < 0.62, lean };
+    if (!this.reducedMotion && away) for (let i = 3; i > 0; i--) drawActor(ctx, key, x - i * 9, y, h(key), { ...o, alpha: 0.11 * (4 - i) });
+    this._shadow(ctx, x, size * .7, 0.3); drawActor(ctx, key, x, y, h(key), o);
+    if (/octopus|axolotl/.test(kind) && t > 0.15 && t < 0.6) { const q = (t - 0.15) / 0.45; for (let i = 0; i < 5; i++) this._mote(ctx, lerp(x + 10, STAGE.enemyX, Math.max(0, q - i * .05)), G - 20 - Math.sin(q * Math.PI) * 26 + i * 2, kind === 'octopus' ? '#7a5ad8' : '#9fe8ff', 1 - i * .15); }
+    if (!p.hit && t > 0.42) { p.hit = true; this.enemyHurt = 1; this.shake(5); this.effects.push(this._ring(STAGE.enemyX, STAGE.ground - 34, p.colour, 44, 0.4)); this.burst({ x: STAGE.enemyX - 8, y: STAGE.ground - 30, colour: p.colour, count: this.reducedMotion ? 5 : 22, power: 120, gravity: 180, life: 0.7 }); }
+  }
+  _mote(ctx, x, y, c, a = 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a; const g = ctx.createRadialGradient(x, y, 0, x, y, 9); g.addColorStop(0, '#fff'); g.addColorStop(.3, withAlpha(c, .8)); g.addColorStop(1, withAlpha(c, 0)); ctx.fillStyle = g; ctx.fillRect(x - 9, y - 9, 18, 18); ctx.restore(); }
+  /* Legends worn: light off the floor, motes on a slow wheel, one per piece. */
+  _aura(ctx, x) {
+    const f = this.flair; if (!f) return;
+    // The small things: a charm that hangs in the air beside you, a ring that catches the light.
+    if (f.trinket) { const a = this.reducedMotion ? 0 : this.clock * 1.3; this._mote(ctx, x + Math.cos(a) * 19, STAGE.ground - 58 + Math.sin(a * 1.7) * 4, f.trinket, .95); this._mote(ctx, x + Math.cos(a - .25) * 18, STAGE.ground - 58 + Math.sin(a * 1.7 - .4) * 4, f.trinket, .4); }
+    if (f.ring) { const k = this.reducedMotion ? .6 : Math.max(0, Math.sin(this.clock * 1.9)) ** 6; if (k > .05) this._mote(ctx, x + 15, STAGE.ground - 36, f.ring, k); }
+    if (!f.any) return; const cs = f.weapon ? [f.weapon.colour, ...f.pieces] : f.pieces, t = this.reducedMotion ? 0 : this.clock, G = STAGE.ground;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, G, 0, x, G, 40); g.addColorStop(0, withAlpha(cs[0], .30 + (f.full ? .2 : 0))); g.addColorStop(1, withAlpha(cs[0], 0)); ctx.fillStyle = g; ctx.fillRect(x - 40, G - 12, 80, 24);
+    if (f.full) { const b = ctx.createLinearGradient(0, G - 92, 0, G); b.addColorStop(0, withAlpha(cs[0], 0)); b.addColorStop(1, withAlpha(cs[0], .20 + Math.sin(t * 2) * .05)); ctx.fillStyle = b; ctx.fillRect(x - 22, G - 92, 44, 92); } ctx.restore();
+    for (let i = 0; i < Math.min(8, cs.length + (f.full ? 3 : 1)); i++) { const a = t * 1.5 + i * 2.4, u = (t * .35 + i * .37) % 1; this._mote(ctx, x + Math.cos(a) * 24, G - 8 - u * 62, cs[i % cs.length], Math.sin(u * Math.PI) * .8); }
+  }
+  _eliteGlow(ctx, x, h) { const c = this.eliteGlow, G = STAGE.ground, a = .13 + (this.reducedMotion ? 0 : Math.sin(this.clock * 2.4) * .05); ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, G - h * .4, 4, x, G - h * .4, h * .8); g.addColorStop(0, withAlpha(c, a)); g.addColorStop(1, withAlpha(c, 0)); ctx.fillStyle = g; ctx.fillRect(x - h, G - h * 1.3, h * 2, h * 1.4); ctx.restore(); }
+  setPack(rows) { this.pack = (rows || []).map((m, i) => ({ ...m, x: STAGE.enemyX + (i ? 40 : -34), gone: m.hp > 0 ? 0 : 1 })); }
+  _drawPack(ctx) { const a = actor(this.hdEnemy); if (!a) return; for (const m of this.pack || []) { if (m.gone >= 1) continue; const h = HD_ROWS * (a.tall || 1.7) * .52; this._shadow(ctx, m.x, h * .6, 0.3 * (1 - m.gone)); drawActor(ctx, this.hdEnemy, m.x + (m.hurt || 0) * 5, STAGE.ground + 1, h, { time: this.clock + m.x, still: this.reducedMotion, life: 1.4, alpha: 1 - m.gone, flash: (m.hurt || 0) * .6, squash: m.gone * .5 }); } }
   _drawEffects(ctx) {
     this._drawSkirmish(ctx);
     for (const e of this.effects) {

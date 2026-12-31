@@ -170,7 +170,6 @@ const MUSIC = {
 /* Situations with no recording of their own borrow the nearest one, so the
  * whole game is covered by five files instead of feeling half-scored. */
 const MUSIC_ALIAS = {
-  town: 'overworld', camp: 'overworld', shrine: 'dungeon',
   tower: 'newarea', final: 'boss', victory: 'newarea',
 };
 
@@ -268,6 +267,36 @@ const TRACKS = {
     drums: 'd h S h d h s h  d h S h d h s c  d h S h d h s h  d d S d d d s c',
   },
 };
+
+/* THE QUIET ONES. Metal is for arriving and for fighting; nobody can walk about
+ * inside a chorus for an hour. These are for the road and the hearth: a plucked
+ * arpeggio, a slow pad under it and one breathy line over the top, written as
+ * chords and eighth notes and unrolled here into the same sixteenth-note lanes
+ * the rig already plays. `|` is a bar line and is only there for the reader. */
+const CHORD = { C: 'C3 E3 G3 C4', G: 'G2 D3 G3 B3', D: 'D3 F#3 A3 D4', A: 'A2 E3 A3 C#4', E: 'E2 B2 E3 G#3', F: 'F2 C3 F3 A3', Bb: 'Bb2 F3 Bb3 D4', Am: 'A2 E3 A3 C4', Em: 'E2 B2 E3 G3', Dm: 'D3 F3 A3 D4', Bm: 'B2 F#3 B3 D4', Gm: 'G2 D3 G3 Bb3', Cm: 'C3 Eb3 G3 C4', Fm: 'F2 C3 F3 Ab3', 'F#m': 'F#2 C#3 F#3 A3' };
+const QUIET = {
+  town: { bpm: 96, arp: '0 2 3 2 1 2 3 2', beat: 'k . h . s . h .', chords: 'C G Am F C G F G',
+    tune: 'E5 - G5 - E5 D5 C5 - | D5 - B4 - G4 - B4 - | C5 - E5 - A5 - G5 E5 | F5 - E5 D5 C5 - - - | E5 - G5 - C6 - B5 G5 | D5 - G5 - B5 - A5 G5 | A5 - G5 F5 E5 - D5 - | D5 - - - - - - -' },
+  meadow: { bpm: 108, arp: '0 1 2 3 2 1 2 1', beat: 'k . h h s . h .', chords: 'G D Em C G D C D G Bm C G Am Em C D',
+    tune: '- - D5 G5 B5 - A5 G5 | A5 - F#5 - D5 - - - | - - E5 G5 B5 - A5 G5 | E5 - - - - - - - | - - D5 G5 B5 - D6 B5 | A5 - F#5 - A5 - - - | G5 - E5 - C5 - E5 - | D5 - - - - - - - | B5 - B5 A5 G5 - D5 - | F#5 - - - D5 - - - | E5 - G5 - E5 - C5 - | D5 - - - B4 - - - | C5 - E5 - A5 - G5 - | E5 - G5 - B5 - - - | C6 - B5 A5 G5 - E5 - | F#5 - A5 - D5 - - -' },
+  highland: { bpm: 84, arp: '0 2 1 2 3 2 1 2', beat: 'k . . . s . . h', chords: 'Dm C Bb C Dm F C Dm',
+    tune: 'A5 - - G5 F5 - D5 - | E5 - - F5 G5 - - - | F5 - - D5 Bb4 - D5 - | E5 - C5 - G4 - - - | D5 - F5 - A5 - - - | C6 - A5 - F5 - - - | G5 - E5 - C5 - E5 - | D5 - - - - - - -' },
+  wood: { bpm: 76, arp: '0 1 3 2 3 1 2 1', beat: '. . . h . . . .', chords: 'Am Em F C Dm Am E E',
+    tune: '- - A5 - - - C6 - | B5 - - - G5 - - - | - - A5 - F5 - C5 - | E5 - - - - - - - | - - F5 - A5 - D6 - | C6 - - - A5 - - - | G#5 - B5 - E5 - - - | - - - - - - - -' },
+  cave: { bpm: 66, arp: '0 - 2 - 3 - 1 -', beat: 't . . . . . h .', chords: 'Cm Cm Fm Cm Gm Fm Cm Gm',
+    tune: '- - - - G5 - - - | Eb5 - - - - - - - | - - Ab5 - G5 - F5 - | Eb5 - - - C5 - - - | - - Bb4 - D5 - G5 - | F5 - - - Ab5 - - - | G5 - - - - - - - | D5 - - - - - - -' },
+  marsh: { bpm: 72, arp: '0 2 3 - 1 2 - 3', beat: 'k . . h . . t .', chords: 'Em Am Em Bm Am Em C Bm',
+    tune: 'B4 - - - E5 - F#5 - | G5 - - F#5 E5 - - - | - - B4 - G5 - - - | F#5 - D5 - B4 - - - | C5 - E5 - A5 - G5 - | E5 - - - - - - - | G5 - E5 - C5 - - - | D5 - F#5 - - - - -' },
+  night: { bpm: 60, arp: '0 - 1 - 2 - 3 -', beat: '. . . . . . . .', chords: 'F C Dm Am Bb F Gm C',
+    tune: '- - C6 - - - A5 - | G5 - - - E5 - - - | - - F5 - A5 - - - | E5 - - - - - - - | - - D5 - F5 - Bb5 - | A5 - - - F5 - - - | G5 - - - Bb5 - A5 - | G5 - - - - - - -' },
+};
+for (const [name, q] of Object.entries(QUIET)) {
+  const chords = q.chords.split(' '), arp = q.arp.split(' '), beat = q.beat.split(' '), tune = q.tune.replace(/\|/g, ' ').trim().split(/\s+/);
+  const lane = (fn) => chords.flatMap((c, b) => Array.from({ length: 8 }, (_, i) => [fn(CHORD[c].split(' '), i, b), '-']).flat()).join(' ');
+  TRACKS[name] = { bpm: q.bpm, drive: 0, clean: true, harmony: 0, soft: true,
+    riff: lane((n, i) => (arp[i] === '-' ? '-' : n[+arp[i]])), lead: lane((n, i, b) => tune[b * 8 + i] || '-'),
+    bass: lane((n, i) => (i === 0 ? n[0].replace(/\d/, (d) => Math.max(1, d - 1)) : '-')), drums: lane((n, i) => beat[i].replace('.', '-')) };
+}
 
 /* ------------------------------------------------------------------ engine */
 
@@ -1312,6 +1341,7 @@ class MetalRig {
     if (this.current === name && (this.timer || this.musicEl)) return;
     if (this._playRecorded(name)) return;
     this.stop();
+    this._fadeOutRecording();          // a quiet tune is not played over the metal
     const track = TRACKS[name] || TRACKS.overworld;
     this.current = name;
     this.track = track;
@@ -1343,8 +1373,28 @@ class MetalRig {
     }
   }
 
+  /* A slow breath: two soft oscillators a hair apart, in and out. */
+  _breath(f, when, dur, gain, { type = 'triangle', attack = 0.06, vib = 0 } = {}) {
+    if (!f || !this.ctx) return; const ctx = this.ctx, env = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(3200, f * 3.2);
+    env.gain.setValueAtTime(0.0001, when); env.gain.linearRampToValueAtTime(gain, when + attack); env.gain.setValueAtTime(gain, when + Math.max(attack, dur * 0.55)); env.gain.linearRampToValueAtTime(0.0001, when + dur);
+    lp.connect(env); env.connect(this.musicBus);
+    for (const d of [-5, 5]) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = d; if (vib) { const v = ctx.createOscillator(), g = ctx.createGain(); v.frequency.value = 5.2; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vib, when + dur * 0.6); v.connect(g); g.connect(o.detune); v.start(when); v.stop(when + dur); } o.connect(lp); o.start(when); o.stop(when + dur + 0.02); }
+  }
+
+  /* The quiet tracks: pluck, pad, one line on top, brushes underneath. */
+  _softStep(i, when) {
+    const L = this.lanes, six = this.sixteenth, at = (k) => { const v = L[k][i % L[k].length]; return v && v !== '-' ? v : ''; };
+    const r = at('riff'), l = at('lead'), b = at('bass'), d = at('drums');
+    if (r) this._clean(freq(r), when, six * 7, 0.30);
+    if (i % 16 === 0) for (let k = 0; k < 8; k += 2) { const n = L.riff[(i + k * 2) % L.riff.length]; if (n && n !== '-') this._breath(freq(n), when, six * 17, 0.022, { type: 'sine', attack: six * 5 }); }
+    if (l) { let n = 2; while (n < 16 && L.lead[(i + n) % L.lead.length] === '-') n++; this._breath(freq(l), when, six * Math.min(n, 10) * 1.02, 0.055, { attack: 0.05, vib: 9 }); }
+    if (b) this._bass(freq(b), when, six * 9, 0.26);
+    if (d === 'k') this._kick(when, 0.26); else if (d === 's') this._snare(when, 0.09); else if (d === 'h') this._hat(when, 0.06); else if (d === 't') this._tom(when, 0.2);
+  }
+
   _scheduleStep(i, when) {
     const t = this.track;
+    if (t.soft) { this._softStep(i, when); return; }
     const L = this.lanes;
     const six = this.sixteenth;
     const clean = !!t.clean;
@@ -2519,6 +2569,19 @@ class MetalRig {
       case 'shrine':
         ['A5', 'E6', 'A6'].forEach((n, i) =>
           this._clean(freq(n), t + i * 0.15, 1.0, 0.18, { kept: true }));
+        break;
+      case 'legend':       // a blade with a name: a bell inside the swing
+        this._noise(t, 0.16, 0.2, { hp: 1800, lp: 9000, dest: G });
+        for (const [n, d, g] of [['E6', 0, .10], ['B6', .02, .07], ['G#6', .05, .05]]) this._tone(t + d, 0.55, g, { from: freq(n), to: freq(n) * .997, type: 'sine', bp: freq(n), q: 9, dest: G });
+        break;
+      case 'shatter':      // the shield goes: a crack, then all the pieces landing
+        this._kick(t, 0.9, D); this._noise(t, 0.05, 0.5, { bp: 2600, q: .8, dest: G });
+        for (let i = 0; i < 9; i++) this._tone(t + .04 + i * .035, 0.16, .07 - i * .005, { from: 2200 + ((i * 737) % 2600), to: 1900 + ((i * 737) % 2600), type: 'triangle', bp: 3200, q: 3, dest: G });
+        break;
+      case 'limit':        // drawn breath, then the whole amplifier
+        this._noise(t, 0.34, 0.24, { hp: 300, lp: 2600, dest: G });
+        this._kick(t + .34, 1, D); this._crash(t + .34, .5, D);
+        ['E3', 'B3', 'E4', 'G#4'].forEach((n) => guitar(freq(n), t + .34, 0.9, 0.2));
         break;
       case 'unlock':
         ['G3', 'B3', 'D4', 'G4'].forEach((n, i) =>

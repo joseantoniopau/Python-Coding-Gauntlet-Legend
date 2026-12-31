@@ -20,7 +20,7 @@ from scipy import ndimage
 
 SRC = Path(sys.argv[1])
 OUT = Path(__file__).resolve().parents[2] / "web" / "art" / "hd"
-SUITS = ["base", "steel", "epic", "legend"]
+SUITS = ["base", "steel", "epic", "legend", "berserker", "archivist", "warden", "artificer", "seer"]
 FIG = 176                                  # atlas pixels for a standing hero
 
 # neck, hands as (fist, elbow), boots as boxes, weapon (hand, degrees), shield

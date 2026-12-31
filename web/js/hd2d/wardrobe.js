@@ -7,7 +7,7 @@
  * result goes into the cast sheet as `hero/you/...`, so the field, the fight and
  * the cutscenes all light, shade and animate the equipped figure with no idea
  * that it was assembled. */
-import { wear } from './actors.js';
+import { wear, SHINE } from './actors.js';
 const BASE = '/art/hd/';
 let icons = null, iconSheet = null;
 let meta = null, sheet = null, pending = null, worn = '', last = null;
@@ -36,10 +36,11 @@ export function itemArt(item) {
   if (!item || !meta || !sheet) return null;
   const id = `${item.id || ''} ${item.name || ''}`.toLowerCase(), rare = item.rarity, grade = GRADE[rare] || 0;
   if (item.slot === 'weapon') {
-    const f = item.forge || null, line = Object.keys(LINE).find(k => id.includes(k) || (f && (f.line === k || f.weapon === k))), kind = line || (KIND[item.icon] ? item.icon : 'sword'), g = f && f.tier ? (f.tier >= 7 ? 2 : f.tier >= 4 ? 1 : 0) : grade, t = thing(`${kind}${g}`) || thing(`sword${g}`); return t && { sheet, r: t.r, tilt: Math.PI / 4 };
+    const f = item.forge || null, line = Object.keys(LINE).find(k => id.includes(k) || (f && (f.line === k || f.weapon === k))), kind = line || (KIND[item.icon] ? item.icon : 'sword'), g = f && f.tier ? (f.tier >= 7 ? 2 : f.tier >= 4 ? 1 : 0) : grade, t = thing('u_' + item.id) || thing(`${kind}${g}`) || thing(`sword${g}`); return t && { sheet, r: t.r, tilt: Math.PI / 4 };
   }
   const part = { head: 'head', chest: 'body', hands: 'hands', feet: 'boots' }[item.slot];
   if (part) { const pose = meta.poses['down/1'], p = pose && pose.parts, q = p && ((p[SUIT[rare] || 'base'] || p.base)[part] || p.base[part]); if (!q) return null; const cut = part === 'body' ? .72 : 1; return { sheet, r: [q[0], q[1], q[2], Math.round(q[3] * cut)] }; }
+  if (item.slot === 'offhand' && thing('u_' + item.id)) return { sheet, r: thing('u_' + item.id).r };
   if (item.slot === 'offhand' && item.icon === 'shield' && !/lens/.test(id)) { const t = thing(`shield${grade}`); return t && { sheet, r: t.r }; }
   if (!icons) return null;
   const name = item.slot === 'use' ? (/stamina|vigour|health|heal|red/.test(id) ? 'red' : /scroll|probe/.test(id) ? 'scroll' : /whetstone/.test(id) ? 'gear' : /ward/.test(id) ? 'trophy' : 'blue')
@@ -68,6 +69,30 @@ const LINE = {
   boundary_maul: { ...KIND.hammer, l: 124 }, toolwrights_spanner: { ...KIND.hammer, l: 112 }, tracing_needle: { l: 118, g: .88 },
 };
 
+/* ---------------------------------------------------- what a legend looks like
+ * Every legendary and mythic thing has a colour of its own. It tints the piece,
+ * lights the air around whoever wears it, and is what the weapon leaves behind
+ * it when it moves. */
+const HUE = { linear_edge: ['#8fe9ff', 0], sourceforged_edge: ['#ffd76a', 0], hashblade_eternal: ['#ff9d4a', 0], paid_once_relic: ['#c79bff', 0], quicksilver_edge: ['#e4f4ff', 0], phoenix_feather: ['#ff7a3c', 0], read_failure_lens: ['#9fd8ff', 0], prised_tile: ['#ffcf5a', 0], eighth_bar: ['#d8a060', 0],
+  silent_crown: ['#a9b4ff', 225], the_silent_crown: ['#a9b4ff', 225], armorers_last_plate: ['#ffb45c', 28], forgekeepers_grips: ['#ff9a4a', 20], unsalvaged_plate: ['#9be07f', 105], struck_label: ['#ff8ad8', 300], lit_tine: ['#ffe27a', 45], obliging_hand: ['#ff4f6a', 330] };
+const FINE = { LEGENDARY: '#ffcf6a', MYTHIC: '#ff7ab0', ARTIFACT: '#ff7ab0' };
+export function legendOf(item) { if (!item || !FINE[item.rarity]) return null; const h = HUE[item.id] || Object.entries(HUE).find(([k]) => String(item.id).includes(k))?.[1]; return { id: item.id, colour: h ? h[0] : FINE[item.rarity], hue: h ? h[1] : 0, mythic: item.rarity !== 'LEGENDARY' }; }
+/** { weapon, pieces: [colours], full } for whatever is being worn. */
+export function flair(look) {
+  const o = look || {}, g = o._worn || {}, rung = (o._weapon || {}).rung, held = legendOf(o._held) || (Number.isFinite(rung) && rung >= 6 ? { id: 'forged', colour: rung >= 8 ? '#ff7ab0' : '#ffcf6a', hue: 0, mythic: rung >= 8 } : null);
+  const body = ['head', 'chest', 'hands', 'feet'].map(k => legendOf(g[k])).filter(Boolean), small = ['offhand', 'trinket', 'ring1', 'ring2'].map(k => legendOf(g[k])).filter(Boolean);
+  return { weapon: held, pieces: [...body, ...small].map(q => q.colour), worn: body.length, full: body.length === 4, any: !!(held || body.length || small.length), trinket: g.trinket ? (legendOf(g.trinket) || { colour: '#9fc4ff' }).colour : '', ring: g.ring1 || g.ring2 ? (legendOf(g.ring1) || legendOf(g.ring2) || { colour: '#ffe2a0' }).colour : '' };
+}
+/** A band of light walking across a figure, cut to its outline. */
+const sheen = new WeakMap();
+export function shine(img, t, colour) {
+  let c = sheen.get(img); if (!c) { c = canvas(img.width, img.height); sheen.set(img, c); }
+  const x = c.getContext('2d'), k = (t * .42 % 1.6) * 1.5 - .3; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, c.width, c.height); if (k > 1.3) return null;
+  x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in'; const g = x.createLinearGradient(c.width * (k - .22), c.height * .2, c.width * (k + .12), c.height * .8); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, colour); g.addColorStop(.56, '#fff'); g.addColorStop(.62, colour); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); return c;
+}
+
+SHINE.of = shine;
+
 /** The outfit as ids: everything the pictures depend on and nothing else. */
 export function outfit(look) {
   const o = look || {}, w = o._weapon || {}, g = o._worn || {}, tier = {};
@@ -79,18 +104,21 @@ export function outfit(look) {
   // A found weapon is graded by rarity, exactly as its picture in the bag is.
   const grade = forged ? (rung >= 4 ? 2 : rung >= 2 ? 1 : 0) : [0, 1, 1, 2, 2, 2][rung] || 0, line = LINE[w.line] ? w.line : '';
   const kind = line || (KIND[o.weapon] ? o.weapon : 'sword');
-  return { head: suit('head'), body: suit('chest'), hands: suit('hands'), boots: suit('feet'), kind, line, grade,
+  const uniq = o._held && meta && meta.things['u_' + o._held.id] ? 'u_' + o._held.id : '', off = g.offhand && meta && meta.things['u_' + g.offhand.id] ? 'u_' + g.offhand.id : '';
+  const hue = (slot) => (legendOf(g[slot]) || { hue: 0 }).hue;
+  return { uniq, off, hue: { head: hue('head'), body: hue('chest'), hands: hue('hands'), boots: hue('feet') }, pal: o.palette || '', cls: CLASS_BASE[o.sprite] && meta && meta.poses.ready && meta.poses.ready.parts[o.sprite] ? o.sprite : '', head: suit('head'), body: suit('chest'), hands: suit('hands'), boots: suit('feet'), kind, line, grade,
     shield: o.shieldless || (LINE[kind] || KIND[kind]).two ? -1 : plate ? 2 : g.offhand && g.offhand.icon === 'shield' && !/lens/.test(g.offhand.id) ? GRADE[g.offhand.rarity] || 0 : -1,
     armed: o.weapon !== null && o.unarmed !== true,
     wear: { head: tier.helmet ?? 100, body: tier.chestplate ?? 100, hands: tier.gauntlets ?? 100, boots: tier.boots ?? 100, shield: tier.shield ?? 100 } };
 }
 
+const CLASS_BASE = { berserker: 1, archivist: 1, warden: 1, artificer: 1, seer: 1 };
 const LIT = { chest0o: .12, chest1: .04, chest1o: .16, chest2: .02, chest2o: .2, shrine: .14, portalo: .2, lamppost: .2, niche: .2 };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').imageSmoothingEnabled = false; return c; };
 
 /* A battered piece is duller and scored across, in its own silhouette. */
-function battered(r, hurt) {
-  const c = canvas(r[2], r[3]), x = c.getContext('2d'); x.drawImage(sheet, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+function battered(r, hurt, turn = 0) {
+  const c = canvas(r[2], r[3]), x = c.getContext('2d'); if (turn) x.filter = `hue-rotate(${turn}deg) saturate(1.15)`; x.drawImage(sheet, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); x.filter = 'none';
   if (hurt <= 0) return c;
   x.globalCompositeOperation = 'source-atop'; x.fillStyle = `rgba(38,28,24,${0.42 * hurt})`; x.fillRect(0, 0, c.width, c.height);
   x.fillStyle = `rgba(14,10,10,${0.75 * hurt})`; const n = Math.round(3 + hurt * 7);
@@ -102,11 +130,11 @@ function battered(r, hurt) {
 export function dress(look) {
   last = look || {}; if (!meta || !sheet) return false;
   const f = outfit(last), key = JSON.stringify(f); if (key === worn) return true;
-  const spec = f.line ? LINE[f.line] : KIND[f.kind], art = f.armed ? thing(`${f.kind}${f.grade}`) || thing(`sword${f.grade}`) : null;
-  const shield = f.shield >= 0 ? thing(`shield${f.shield}`) : null, out = {}, cut = {};
+  const spec = f.line ? LINE[f.line] : KIND[f.kind], art = f.armed ? (f.uniq && thing(f.uniq)) || thing(`${f.kind}${f.grade}`) || thing(`sword${f.grade}`) : null;
+  const shield = f.off ? thing(f.off) : f.shield >= 0 ? thing(`shield${f.shield}`) : null, out = {}, cut = {};
   const piece = (pose, part) => {
-    const p = meta.poses[pose].parts, r = (p[f[part]] || p.base)[part] || p.base[part]; if (!r) return null;
-    const id = r.join() + part; return [cut[id] || (cut[id] = battered(r, f[part] === 'base' && (part === 'head' || part === 'hands') ? 0 : Math.max(0, 1 - f.wear[part] / 75))), r[4], r[5]];
+    const p = meta.poses[pose].parts, own = f[part] === 'base' && f.cls && p[f.cls] ? f.cls : f[part], r = (p[own] || p.base)[part] || p.base[part]; if (!r) return null;
+    const id = r.join() + part, turn = f[part] === 'legend' ? f.hue[part] : 0; return [cut[id] || (cut[id] = battered(r, f[part] === 'base' && (part === 'head' || part === 'hands') ? 0 : Math.max(0, 1 - f.wear[part] / 75), turn)), r[4], r[5]];
   };
   for (const pose in meta.poses) {
     const p = meta.poses[pose], walk = pose.includes('/'), face = pose.split('/')[0], pad = 120;
@@ -144,4 +172,12 @@ export function dress(look) {
   // Chests, shrines and the rest are figures too, so they cast and catch light.
   for (const n in meta.things) { const q = meta.things[n]; if (!q.tall) continue; const c = canvas(q.r[2], q.r[3]); c.getContext('2d').drawImage(sheet, q.r[0], q.r[1], q.r[2], q.r[3], 0, 0, q.r[2], q.r[3]); out[`obj/${n}`] = { m: { tall: q.tall, w: q.r[2], h: q.r[3], glow: LIT[n] || 0 }, img: c }; }
   worn = key; wear(out); return true;
+}
+
+/** Head and shoulders of one of the six, off the same sheet the hero is dressed from. */
+export function classFace(cls, size = 72) {
+  const p = meta && sheet && meta.poses['down/1']; if (!p) return null; const own = p.parts[cls] || p.parts.base, c = canvas(size * 2, size * 2), x = c.getContext('2d');
+  const b = own.body || p.parts.base.body, h = own.head || p.parts.base.head, k = size * 2 / 78, ox = size - (h[4] + h[2] / 2) * k, oy = 8 - h[5] * k;
+  for (const r of [b, h]) x.drawImage(sheet, r[0], r[1], r[2], r[3], ox + r[4] * k, oy + r[5] * k, r[2] * k, r[3] * k);
+  c.style.cssText = `width:${size}px;height:${size}px;image-rendering:pixelated;border:1px solid var(--line);border-radius:4px;background:radial-gradient(circle at 50% 35%,#3b4a6a,#141a2c)`; return c;
 }

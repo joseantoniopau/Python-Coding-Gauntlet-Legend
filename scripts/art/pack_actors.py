@@ -25,6 +25,13 @@ G = {
     "mob2": (3, 2, "mob", "gravelape drillgrub chiselmite plinthguard stormram arcshrike", 1.8, 128),
     "mob3": (3, 2, "mob", "coilworm rodwalker bonepike gravehound shade skullswarm", 1.85, 128),
     "mob4": (3, 2, "mob", "tuftling fieldadder leafmonkey dartwren gildscarab tilewight", 1.6, 128),
+    "mob7": (3, 2, "mob", "thistleback quillfox mossling puddlewisp gourdling hedgeknight", 1.45, 128),
+    "big5": (3, 2, "mob", "briarbear crowned_stag clay_sentinel brass_duelist scarecrow_king library_owl", 2.7, 200),
+    "evo0": (3, 2, "evo", "jaguar snake llama penguin raptor axolotl", 1.5, 130),
+    "evo1": (3, 2, "evo", "tortoise nautilus crow boar octopus beast", 1.5, 130),
+    "land0": (3, 2, "land", "python_village fields_of_syntax hashmap_highlands stringwood_labyrinth array_caverns sliding_window_marsh", 5.0, 300),
+    "land1": (3, 2, "land", "twin_pointer_pass stack_queue_mines matrix_citadel recursive_forest binary_tree_canopy graph_wastes", 5.0, 300),
+    "land2": (3, 2, "land", "dp_ruins debugging_dungeon complexity_tower coding_coliseum null_kings_castle -", 5.0, 300),
     "mob6": (3, 2, "mob", "bonecrown sandjackal sanddervish - - strayling", 1.7, 160),
     "big0": (3, 2, "mob", "margin_walker lattice_stag bough_stalker cinder_phoenix fourth_orientation unreturning", 3.1, 200),
     "big1": (3, 2, "mob", "sporecrown thresher slagmother sand_champion storm_ordinal zeroth_weight", 3.1, 200),
@@ -48,7 +55,7 @@ POSES = "ready cast strike guard hurt victory"
 FLOAT = {"emberwing": .16, "ashmoth": .2, "arcshrike": .18, "skullswarm": .12, "shade": .06, "dartwren": .25,
          "straywisp": .2, "vaultbat": .18, "cinder_phoenix": .1, "fenlight": .1, "wraith": .05, "nautilus": .3,
          "the_unnamed": .05, "octopus": .1, "crow": .3}
-FLIP = {"lashvine"}                       # painted facing the wrong way
+FLIP = {"lashvine", "lashvine@a", "icemantis@a", "webstalker@a", "spinetoad@a", "stiltheron@a"}                       # painted facing the wrong way
 GLOW = {"emberwing": .3, "cinderhound": .16, "slagworm": .2, "straywisp": .35, "fenlight": .3, "slagmother": .2,
         "cinder_phoenix": .3, "relighter": .15}
 TALL = {"pel": 1.25, "child": 1.2, "byte": 1.3, "wenna_ives": 1.68, "torv_bael": 1.62, "ferris_ames": 1.6, "yoren_halt": 1.65, "ivo_brannt": 1.72, "tuftling": 1.15, "fieldadder": 1.2, "dartwren": 1.0, "drillgrub": 1.35, "chiselmite": 1.2, "spinetoad": 1.4,
@@ -106,6 +113,13 @@ def bbox(a):
     return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
 
 
+# The same creatures mid-attack: `<sheet>a.png`, same cells, keyed `<name>@a`.
+# Cut at the SAME scale as the resting pose, so nothing grows when it strikes.
+SCALE = {}
+for sheet, spec in list(G.items()):
+    if (SRC / f"{sheet}a.png").exists():
+        G[sheet + "a"] = (*spec[:3], " ".join(n if n == "-" else n + "@a" for n in spec[3].split()), *spec[4:])
+
 for sheet, (cols, rows, kind, names, tall, px) in G.items():
     p = SRC / f"{sheet}.png"
     if not p.exists():
@@ -118,11 +132,13 @@ for sheet, (cols, rows, kind, names, tall, px) in G.items():
             print("empty", sheet, name)
             continue
         b = bbox(a)
-        t = TALL.get(name, tall) if kind in ("mob", "pet", "folk") else tall
-        img = shrink(im, b, px / (b[3] - b[1]))
+        base = name.split("@")[0]
+        t = TALL.get(base, tall) if kind in ("mob", "pet", "folk") else tall
+        k = SCALE.setdefault(f"{kind}/{base}", px / (b[3] - b[1]) * cell.height / 1000) * 1000 / cell.height
+        img = shrink(im, b, k)
         if name in FLIP:
             img = img.transpose(Image.FLIP_LEFT_RIGHT)
-        figs.append((f"{kind}/{name}", img, {"tall": t, "air": FLOAT.get(name, 0), "glow": GLOW.get(name, 0)}))
+        figs.append((f"{kind}/{name}", img, {"tall": t, "air": FLOAT.get(base, 0), "glow": GLOW.get(base, 0), "rel": round(img.height / px, 3) if name != base else 0}))
 
 for cls in CLASSES:
     for body in ("", "_b"):

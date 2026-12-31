@@ -17,7 +17,7 @@ import urllib.parse
 from dataclasses import asdict
 from pathlib import Path
 
-from . import config, sandbox, world
+from . import adventure, config, sandbox, world
 from . import bestiary, classes, dungeons, elements, finalexam, forge
 from . import incantation
 from . import minirepo
@@ -565,6 +565,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._reply(g.lesson_note(kind, beat_id))
                 if path == "/api/lesson/forget":
                     return self._reply(g.lessons_forget())
+                if path in ("/api/encounter/next", "/api/encounter/start"):
+                    # Who the player walked into. What it is worth is decided here.
+                    g._asked_foe = body.get("foe") if isinstance(body.get("foe"), dict) else None
                 if path == "/api/encounter/next":
                     return self._json(g.next_encounter(
                         region=body.get("region"),
@@ -614,6 +617,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         or g.state["story"]
                     g.save()
                     return self._json(storymod.session_script(g.state["story"]))
+                if path == "/api/duel":
+                    return self._reply(g.duel_act(str(body.get("action", "")), str(body.get("value", ""))[:200], "type" if body.get("how") == "type" else "click"))
+                if path == "/api/adventure":
+                    what = str(body.get("do", ""))
+                    if what == "codex":
+                        return self._json(adventure.codex_view(g.state))
+                    if what == "feats":
+                        return self._json(adventure.feats_view(g.state))
+                    if what == "title":
+                        out = adventure.wear_title(g.state, str(body.get("id", "")))
+                    elif what == "claim":
+                        out = adventure.claim(g.state, str(body.get("id", "")))
+                    elif what == "rival":
+                        return self._reply(g.rival_duel())
+                    elif what == "cache":
+                        return self._reply(g.rune_cache(str(body.get("region", "")), str(body.get("step", "look")), str(body.get("value", ""))[:200], "type" if body.get("how") == "type" else "click", str(body.get("what", ""))))
+                    elif what == "smash":
+                        return self._reply(g.smash())
+                    elif what == "caught":
+                        return self._reply(g.caught(str(body.get("id", ""))))
+                    elif what == "evolve":
+                        return self._reply(g.evolve(str(body.get("id", ""))))
+                    else:
+                        out = {"error": "unknown"}
+                    g.save()
+                    return self._reply(out)
                 if path == "/api/retreat":
                     if body.get("ask"):
                         return self._json({"retreat": g.retreat_view()})

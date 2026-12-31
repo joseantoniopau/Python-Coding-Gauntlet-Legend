@@ -19,6 +19,7 @@
  * It styles itself, like fx.js and incantui.js do, so game.css never has to
  * learn that these screens exist.
  */
+import { classFace } from './hd2d/wardrobe.js';
 import { actor, actorsReady, drawActor } from './hd2d/actors.js';
 import { graphics } from './hd2d/prefs.js';
 import { faceHD } from './uikit.js';
@@ -70,6 +71,8 @@ const HOST = {
   practiceRegion: async () => SHELL.go('practice'),
   back: defaultBack,
   sfx: (kind) => audio.sfx(kind),
+  grown: () => [],
+  grow: () => null,
 };
 
 export function configure(ctx = {}) {
@@ -891,6 +894,7 @@ const CLASS_FACE = {
 };
 
 function faceCanvas(kind, scale = 2) {
+  const own = CLASS_HD[kind] && classFace(kind, 24 * scale * 1.35); if (own) return own;
   const hd = faceHD(CLASS_HD[kind] || 'scholar', '', '', 24 * scale * 1.35); if (hd) return hd;
   const img = sprites.portrait(CLASS_FACE[kind] || kind || 'scholar');
   const canvas = document.createElement('canvas');
@@ -1656,6 +1660,8 @@ export async function paintCompanions() {
             ? '<button class="btn small good" data-pt-pet-dismiss="1">IN THE FIELD ✔ — SEND HOME</button>'
             : `<button class="btn small" data-pt-pet-take="${esc(pet.id)}">TAKE ALONG</button>`}
         <button class="btn small" data-pt-pet-page="${esc(pet.id)}">READ</button>
+        ${!dead && (HOST.grown ? HOST.grown() : []).includes(pet.id) ? '<span class="pt-pill hot">GROWN</span>'
+          : !dead && (pet.bond || 0) >= 90 && HOST.grow ? `<button class="btn small gold" data-pt-pet-grow="${esc(pet.id)}">LET IT GROW</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -1700,6 +1706,7 @@ export async function paintCompanions() {
     if (pet) node.appendChild(petCanvas(pet, 2, { silhouette: !pet.found }));
   }
 
+  bind('[data-pt-pet-grow]', (node) => { node.disabled = true; HOST.grow(roster.find(p => p.id === node.dataset.ptPetGrow)); });
   bind('[data-pt-pet-page]', (node) => {
     const pet = roster.find(p => p.id === node.dataset.ptPetPage);
     if (pet) showPetPage(pet, progressById.get(pet.id));

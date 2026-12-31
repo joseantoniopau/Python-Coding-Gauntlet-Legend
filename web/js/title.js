@@ -355,7 +355,7 @@ export class TitleScreen {
     ctx.textAlign = 'left';
     ctx.font = '10px "Press Start 2P", monospace';
     ctx.fillStyle = 'rgba(106,102,133,0.9)';
-    ctx.fillText('v1.2.1', 14, h - 14);
+    ctx.fillText('v1.3.0', 14, h - 14);
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(106,102,133,0.75)';
 

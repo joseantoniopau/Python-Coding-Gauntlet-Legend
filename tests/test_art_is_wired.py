@@ -374,7 +374,10 @@ def _music_names() -> set:
     src = AUDIO.read_text()
     keys = set(re.findall(r"^\s{2}(\w+): \{\n\s+file:", src, re.M))
     block = src[src.index("const MUSIC_ALIAS"):src.index("const MUSIC_BASE")]
-    return keys | set(dict(re.findall(r"(\w+):\s*'(\w+)'", block)))
+    # The quiet ones are played by the rig on purpose, and play() fades the
+    # recording out before they start (asserted below).
+    quiet = src[src.index("const QUIET = {"):src.index("for (const [name, q] of Object.entries(QUIET))")]
+    return keys | set(dict(re.findall(r"(\w+):\s*'(\w+)'", block))) | set(re.findall(r"^\s{2}(\w+): \{ bpm", quiet, re.M))
 
 
 class TestTheMusicPlays(unittest.TestCase):
@@ -385,6 +388,11 @@ class TestTheMusicPlays(unittest.TestCase):
         self.assertIn("__retired", handler,
                       "the error listener will retry a track we retired on "
                       "purpose, which is an infinite crossfade loop")
+
+    def test_a_quiet_tune_never_plays_over_a_recording(self):
+        src = AUDIO.read_text()
+        play = src[src.index("  play(name) {"):src.index("  _scheduler() {")]
+        self.assertIn("this._fadeOutRecording()", play)
 
     def test_nothing_retires_a_track_by_blanking_src(self):
         # Comments are skipped: the paragraph explaining this bug quotes the

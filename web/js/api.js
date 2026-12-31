@@ -77,12 +77,14 @@ export const api = {
   resumeEncounter: id => soft('/api/encounter/resume'+(id?'?problem_id='+encodeURIComponent(id):'')),
   nextEncounter: (body) =>
     call('/api/encounter/next', { method: 'POST', body: JSON.stringify(body || {}) }),
-  startEncounter: (problemId, mode) =>
+  startEncounter: (problemId, mode, foe) =>
     call('/api/encounter/start', {
-      method: 'POST', body: JSON.stringify({ problem_id: problemId, mode }),
+      method: 'POST', body: JSON.stringify({ problem_id: problemId, mode, foe }),
     }),
   run: (code) => call('/api/run', { method: 'POST', body: JSON.stringify({ code }) }),
   // One turn of a fight: a line landed, a spell, the companion, or a counter.
+  duel: (action, value = '', how = 'click') => call('/api/duel', { method: 'POST', body: JSON.stringify({ action, value, how }) }),
+  adventure: (what, more = {}) => softPost('/api/adventure', { do: what, ...more }),
   retreat: (how = {}) => call('/api/retreat', { method: 'POST', body: JSON.stringify(how) }),
   skirmish: (action, value = '', how = 'click') => call('/api/skirmish', { method: 'POST', body: JSON.stringify({ action, value, how }) }),
   submit: (body) => call('/api/submit', { method: 'POST', body: JSON.stringify(body) }),

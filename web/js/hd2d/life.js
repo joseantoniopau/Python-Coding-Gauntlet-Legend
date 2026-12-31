@@ -4,7 +4,9 @@
  * (a step taken, a chest opened, a door reached) and lets the ground, the air
  * and the light react, with particles the GPU carries on its own once lit. */
 import { P } from './particles.js';
+import { flair } from './wardrobe.js';
 const R = Math.random, T = 16, sp = (v) => (R() - .5) * 2 * v;
+const rgb = (h) => [1, 3, 5].map(i => parseInt(String(h).slice(i, i + 2), 16) / 255 || 0);
 export class Life {
   constructor(hd) { this.hd = hd; this.walked = 0; this.px = null; this.next = 0; this.bolt = 6 + R() * 8; this.air = 0; this.lights = []; }
   y(x, z) { const w = this.hd.world; return w ? w.heightAt(x, z) : 0; }
@@ -12,6 +14,8 @@ export class Life {
   one(...a) { this.hd.fx.one(this.hd.time, ...a); }
   burst(kind, n, x, y, z, v, up, life, c, size, g = 6, floor = null) { for (let i = 0; i < n; i++) { const a = R() * 6.283, q = v * (.4 + R() * .8); this.one(kind, x + sp(.12), y + R() * .2, z + sp(.08), Math.cos(a) * q, up * (.5 + R() * .8), Math.sin(a) * q * .7, life * (.6 + R() * .7), c[0], c[1], c[2], size * (.6 + R() * .8), g, 1.2, floor); } }
   light(x, y, z, r, c, dur) { this.lights.push({ x, y, z, r, c, t: this.hd.time, dur }); }
+
+  flairOf(look) { if (this.lk !== look) { this.lk = look; try { this.fl = flair(look); } catch (e) { this.fl = null; } } return this.fl || { any: false, pieces: [], worn: 0 }; }
 
   /* Called by the game when something happens at a place. Map tiles. */
   event(kind, x, z, o = {}) {
@@ -22,6 +26,8 @@ export class Life {
       this.burst(P.SMOKE, 10, x, y + .1, z + .15, .9, .35, 1.1, [.8, .7, .55], 420, 0);
     } else if (kind === 'shrine') { const c = [.5, 1.5, 2.6]; this.light(x, y + 1, z + .3, 6, c.map(v => v * .7), 2.6); this.burst(P.GLOW, 60, x, y + .1, z + .1, .7, 2.6, 2.2, c, 110, -1.2); this.burst(P.STAR, 22, x, y + 1, z, 1, 1.2, 1.8, [1.8, 2.3, 2.8], 130, -.3); }
     else if (kind === 'fight') { this.one(P.RING, x, y + .3, z, 0, 0, 0, .5, 2.6, 1.6, .8, 2400); this.burst(P.SPARK, 40, x, y + .7, z, 3, 2.4, .7, [2.6, 1.7, .7], 46, 6, y); this.hd.flash = Math.max(this.hd.flash, .35); this.hd.shakeV = .12; }
+    else if (kind === 'smash') { this.burst(P.CUBE, 26, x, y + .3, z, 2, 3, 1.2, [.5, .32, .16], 120, 8, y); this.burst(P.SMOKE, 8, x, y + .1, z, .8, .3, .8, [.7, .6, .45], 320, 0); this.burst(P.STAR, 4, x, y + .6, z, .5, 1.4, .9, [2.4, 2, .8], 120, 1); }
+    else if (kind === 'cache') { const c = [1.3, .7, 2.4]; this.light(x, y + 1, z + .3, 6, c, 2.4); this.burst(P.STAR, 40, x, y + .5, z, 1.2, 3, 1.6, c, 130, 1.5); this.burst(P.GLOW, 40, x, y + .2, z, .8, 2.4, 2, c, 110, -.8); }
     else if (kind === 'bump') this.burst(P.LEAF, 7, x, y + 1.2, z, .5, .5, 1.6, [.35, .5, .16], 90, 1.4, y);
   }
 
@@ -39,10 +45,23 @@ export class Life {
       }
     }
     this.px = p.px; this.pz = p.py;
+    // What the best things you own do as you walk: they mark the ground, and the
+    // full set never quite stops burning.
+    const F = this.flairOf(o._heroLook);
+    if ((F.any || F.trinket) && !o.reducedMotion) {
+      const col = (h) => rgb(h).map(v => v * 2.3);
+      if (p.moving && F.worn && (this.steps = (this.steps || 0) + dt) > .2) { this.steps = 0; this.left = !this.left; const c = col(F.pieces[0]), side = this.left ? .1 : -.1; this.one(P.RING, x + (p.facing === 'left' || p.facing === 'right' ? 0 : side), y + .05, z + (p.facing === 'left' || p.facing === 'right' ? side : 0), 0, 0, 0, 1.5, c[0] * .5, c[1] * .5, c[2] * .5, 260); this.one(P.GLOW, x + side, y + .07, z, 0, .1, 0, 1.4, c[0], c[1], c[2], 90, -.05, .2); }
+      if (F.any && R() < dt * (2 + F.pieces.length * 2)) { const c = col(F.pieces[(R() * F.pieces.length) | 0] || F.weapon.colour); this.one(P.STAR, x + sp(.4), y + .2 + R() * 1.1, z + .06, 0, .3, 0, .9, c[0], c[1], c[2], 90, -.1, .1); }
+      if (F.full && R() < dt * 26) { const c = col(F.pieces[0]), a = t * 3 + (R() > .5 ? Math.PI : 0); this.one(P.SPARK, x + Math.cos(a) * .5, y + .05, z + Math.sin(a) * .28, 0, 1.1, 0, 1.1, c[0], c[1], c[2], 30, -.5, .2); }
+      if (F.trinket && R() < dt * 5) { const c = col(F.trinket), a = t * 2.2; this.one(P.GLOW, x + Math.cos(a) * .42, y + .95, z + Math.sin(a) * .25, 0, .02, 0, .5, c[0], c[1], c[2], 70, 0, 0); }
+    }
     if (this.air < 0) {
       this.air = .09; const near = (m, r = 11) => Math.abs(m.x - x) < r && Math.abs(m.y - z) < r;
+      if (o.wild) o.wild.fx(this);
       for (const m of o.markers) {
         if (!near(m)) continue; const mx = m.x + .5, mz = m.y + .85, my = this.y(mx, mz);
+        if (m.kind === 'bridge') { const k = R(); this.one(P.STAR, mx + 1 + k * m.run, my + .25, mz + sp(.25), 0, .2, 0, 1, 1.1, .7, 2.2, 90, 0, 0); if (R() < .3) this.one(P.GLOW, mx + 1 + R() * m.run, my + .1, mz, 0, .15, 0, 1.4, .9, .5, 1.9, 120, 0, 0); }
+        if (m.kind === 'cache' && !m.used) { const a = this.hd.time * 1.6 + R() * .3; for (let i = 0; i < 3; i++) this.one(P.STAR, mx + Math.cos(a + i * 2.09) * .75, my + .7, mz + Math.sin(a + i * 2.09) * .4, 0, .12, 0, .7, 1.2, .7, 2.3, 120, 0, 0); }
         if (m.kind === 'shrine') this.one(P.GLOW, mx + sp(.35), my + .3 + R() * .8, mz + sp(.1), sp(.05), .35 + R() * .3, 0, 2, .35, 1.0, 1.9, 60 + R() * 50, -.05, .2);
         else if (m.kind === 'exit') this.one(P.GLOW, mx + sp(.5), my, mz - R(), 0, .7 + R() * .6, 0, 1.9, 1.9, 1.2, .4, 55 + R() * 40, -.1, .1);
         else if (m.kind === 'chest' && !m.opened && R() < .06) this.one(P.STAR, mx + sp(.35), my + .35 + R() * .5, mz + .2, 0, .05, 0, .7, 2.4, 2.0, 1.1, 130, 0, 0);

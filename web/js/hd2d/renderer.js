@@ -243,12 +243,12 @@ export class HD2D {
     const lift = 1 / Math.cos(this.pitch) * 0.94;
     for (const o of objs) {
       const b = o.hd; if (!b || !o.draw) continue;
-      const a = b.key && actorsReady() && this.castTex ? actor(b.key) : null;
+      const a = b.key && actorsReady() && this.castTex ? actor(b.key) || (b.alt && actor(b.alt)) : null;
       if (a) {
         const fx = b.x / T, fz = b.y / T - 0.04, tall = (a.tall || 1.7) * (b.scale || 1), hgt = tall * (a.rel || 1) * lift, bob = a.air ? a.air * tall + Math.sin(this.time * 2.4 + (b.seed || 0)) * 0.05 : 0;
         const c = b.tint || [1, 1, 1];
         cast.push(fx, W.heightAt(fx, fz) + bob + (b.air || 0), fz, -0.01 - ((b.seed || 0) % 7) / 7.1, tall * (a.rel || 1) * a.w / a.h * lift * 0.94, hgt, 0.02, (b.flip ? 1 : 0) + Math.min(0.98, b.fade || 0),
-          a.x / this.castW, a.y / this.castH, (a.x + a.w) / this.castW, (a.y + a.h) / this.castH, c[0], c[1], c[2], Math.max(b.glow || 0, a.glow || 0), planOf(b.key), b.move || 0, b.act || 0, b.hurt || 0);
+          a.x / this.castW, a.y / this.castH, (a.x + a.w) / this.castW, (a.y + a.h) / this.castH, c[0], c[1], c[2], Math.max(b.glow || 0, a.glow || 0), planOf(b.key.replace('@a', '')), b.move || 0, b.act || 0, b.hurt || 0);
         continue;
       }
       const w = Math.min(1000, b.w), h = b.h;
@@ -301,6 +301,7 @@ export class HD2D {
       all.push({ x: l.x, y: l.y, z: l.z, r: l.r, d, v: l.c.map(q => q * fl * (l.exit ? 0.9 : base)) });
     }
     for (const l of this.extra || []) all.push({ ...l, d: 0 });
+    for (const l of (this.over.wild ? this.over.wild.lanterns() : [])) all.push({ ...l, d: Math.hypot(l.x - c.x, l.z - c.z) });
     all.sort((a, b) => a.d - b.d);
     // The hero carries a lantern once it is dark enough to want one.
     const h = this.hero, k = clamp((n - 0.35) * 1.5, 0, 1);

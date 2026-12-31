@@ -31,7 +31,7 @@ from . import transfer as transfermod
 # isolation, proved itself against real numbers and wrote down a contract; none
 # of them imports this file and none of them writes progression. Everything
 # below is that contract being honoured at the call sites the contracts name.
-from . import counterspell, skirmish
+from . import adventure, counterspell, skirmish
 from . import antagonist, arts, banter, captives, economy, finale, hunters, movesets
 # THE THREE THAT WERE BUILT AND NEVER PLUGGED IN. Each one was green in its own
 # test file and unreachable from the running game — tests/test_art_is_wired.py's
@@ -306,6 +306,10 @@ class Encounter:
     # The turn-by-turn fight over this problem's own solution. Holds the answer,
     # so it is saved and never shipped: `skirmish.view` is what a client sees.
     skirmish: dict = field(default_factory=dict)
+    # Who is being fought: key, name, level, rank. See gauntlet/adventure.py.
+    foe: dict = field(default_factory=dict)
+    # The exchange of spells before a question that is answered all at once.
+    duel: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -505,6 +509,7 @@ DEFAULT_STATE = {
     "unspent_points": 0,
     # Fights still to win before the player may walk out of one again.
     "retreat": {"fights_left": 0, "used": 0},
+    "adventure": adventure.new_state(),
     "build": "",
     "inventory": [],
     "equipped": {},
@@ -995,6 +1000,13 @@ class Game:
                 if key in items.EFFECT_LABELS:
                     base[key] = base.get(key, 0) + value
 
+        # What the people you brought home do for you. captives.boon_effects has
+        # worked this out since it was written and nothing ever added it up.
+        if not finalexam.sealed(enc, "BUILD"):
+            for key, value in captives.boon_effects(self.state).items():
+                if key in items.EFFECT_LABELS:
+                    base[key] = (max(base.get(key, 0), value) if key in items.SWITCH_KEYS else base.get(key, 0) + value)
+
         # An equipped artifact folds in exactly like gear, with the same
         # max-not-sum rule for switches. items.total_effects cannot do it itself
         # because artifacts deliberately stay out of items.BY_ID (see _item).
@@ -1465,7 +1477,12 @@ class Game:
             enc.skirmish = skirmish.begin(
                 problem, enc, region_element=self._region_element(problem),
                 affinities=elements.affinities_for(enc.region, difficulty=problem.difficulty, is_boss=boss),
-                boss=boss, phase=int(enc.boss_phase or 0))
+                boss=boss, phase=int(enc.boss_phase or 0), foe=enc.foe, me=int(self.state["player"]["level"]))
+            if boss and adventure.of(self.state)["duels"]["won"] >= 3:
+                enc.skirmish["ally"] = True
+            if boss and adventure.of(self.state)["wound"] == enc.boss_id:
+                # Somebody caught its captor on the road. It never quite healed.
+                enc.skirmish["hp"] = int(enc.skirmish["hp_max"] * 0.8)
             self._write_encounter(enc)
         return enc.skirmish
 
@@ -1478,7 +1495,7 @@ class Game:
         pet = pets.BY_ID.get(active[0])
         bond = int((self.state["pets"].get("bond") or {}).get(active[0], 0) or 0)
         return (active[0], elements.pet_element(getattr(pet, "species", ""), active[0]),
-                pets.bond_rank(bond).index)
+                pets.bond_rank(bond).index + (3 if active[0] in adventure.of(self.state)["evolved"] else 0))
 
     def skirmish_view(self, problem=None, enc: Encounter | None = None) -> dict:
         enc = enc or self.encounter
@@ -1523,6 +1540,9 @@ class Game:
             return
         band = st["band"]
         base = (1 if band in ("GUIDED", "TUTORIAL") else 3 if band == "EASY" else 4) + (2 if enc.boss_id else 0)
+        company = sum(1 for m in st.get("pack") or () if m["hp"] > 0)
+        power *= adventure.menace(st.get("me", 1), st.get("level", 1)) * adventure.RANKS.get(st.get("rank", "common"), adventure.RANKS["common"])[1] * (1 + 0.15 * company)
+        skirmish.charge(st, 12)
         rage, st["rage"] = st["rage"], 0
         statuses = self._load_statuses(enc.statuses)
         hit = elements.resolve_damage(max(1, int(round(base * power * (1.5 if rage else 1.0)))), element or elements.NEUTRAL,
@@ -1637,12 +1657,17 @@ class Game:
             if not pet_id or st["pet"] < skirmish.PET_FULL:
                 return {"error": "not ready", "message": "It is not ready yet. Every line you land brings it closer, and typed ones count double."}
             self._skirmish_mend(enc, skirmish.pet_acts(st, pet_id, element, rank, ev), ev)
+        elif action == "limit":
+            pet_id, _, _ = self._skirmish_pet(enc)
+            back = skirmish.limit(st, skirmish.LIMITS.get((self.state.get("class") or {}).get("class", "").lower(), skirmish.LIMITS[""]), self._player_element(enc), ev, pet=pet_id)
+            if back.get("error"):
+                return {**back, "skirmish": self.skirmish_view(problem, enc)}
         elif action == "rift":
             rift = st.get("rift")
             if not rift:
                 return {"error": "nothing is being cast", "skirmish": self.skirmish_view(problem, enc)}
             rift["at"] = rift["at"] or time.time()
-            out["rift"] = counterspell.client(counterspell.BY_ID[rift["id"]], rift["seconds"], problem.id)
+            out["rift"] = counterspell.ask(counterspell.BY_ID[rift["id"]], rift["seconds"], problem.id, rift.get("style", "fill"))
             out["rift"]["left"] = max(1, round(rift["seconds"] - (time.time() - rift["at"])))
         elif action == "seal":
             out["sealed"] = skirmish.seal_rift(st, value, how, time.time(), ev, timed=bool(self.state["settings"].get("spell_timer", True)))
@@ -1652,6 +1677,14 @@ class Game:
             return {"error": "unknown action"}
         self._skirmish_gain(enc, st, ev)
         enc.skirmish = st
+        if st.get("rank") == "rival" and not st.get("race") and st["i"] < len(st["steps"]):
+            # A duel is a race, and this one is lost. It costs nothing but pride.
+            duels = adventure.of(self.state)["duels"]
+            duels["lost"] += 1
+            view = self.skirmish_view(problem, enc)
+            self._write_encounter(None)
+            self.save()
+            return {**out, "events": ev, "lost": True, "skirmish": view, "message": "Kestrel puts her last line down first. “Close. You are quicker than you were.”"}
         self._write_encounter(enc)
         self.save()
         return {**out, "events": ev, "skirmish": self.skirmish_view(problem, enc)}
@@ -1673,7 +1706,8 @@ class Game:
     def _skirmish_settle(self, problem, enc: Encounter, code: str) -> dict:
         """What a solved fight was worth, and what it may be filed as."""
         if not skirmish.available(problem, enc):
-            return {}
+            got = self._settle_world(enc, {**(enc.duel or {}), "missed": enc.submits - 1})
+            return {"multiplier": 1 + 0.1 * int((enc.duel or {}).get("won", 0)), "world": got, "duel": enc.duel} if got else {}
         st = enc.skirmish or {}
         used = bool(st.get("typed") or st.get("clicked"))
         whole = not used and enc.rung in (0, scaffold.WRITE_IT_ALL)
@@ -1687,8 +1721,177 @@ class Game:
             lines = 0                           # ink is for new ground
         points = skirmish.ink(self.state.setdefault(self.INK, {"lines": 0}), lines)
         self.state["unspent_points"] += points
-        return {**worth, "typed": st.get("typed", 0), "clicked": st.get("clicked", 0), "raw": whole, "ink": lines,
+        world_says = self._settle_world(enc, st if used else {**(enc.duel or {}), "typed": lines, "missed": enc.submits - 1})
+        return {**worth, "world": world_says, "typed": st.get("typed", 0), "clicked": st.get("clicked", 0), "raw": whole, "ink": lines,
                 "points": points, "book": skirmish.ink_view(self.state[self.INK]), "counters": st.get("counters", 0)}
+
+    # -- the world's half of a fight ---------------------------------------
+    def _settle_world(self, enc: Encounter, st: dict) -> dict:
+        if not enc.foe or not self._costs_to_leave(enc):
+            return {}
+        got = adventure.settle(self.state, enc.foe, st, won_clean=int(st.get("missed", 0) or 0) <= 0)
+        for event, n in (("weakness", st.get("apt", 0)), ("reflect", st.get("reflected", 0)), ("break", st.get("breaks", 0)),
+                         ("limit", st.get("limits", 0)), ("interrupt", int(st.get("counters", 0) or 0) + int(st.get("won", 0) or 0))):
+            more = adventure.note(self.state, event, int(n or 0))
+            got["feats"] += more["feats"]
+            got["bounties"] += more["bounties"]
+        return got
+
+    def adventure_view(self) -> dict:
+        """What the map, the board and the menus need. Built fresh; owns nothing."""
+        open_now = [r["id"] for r in world.REGIONS if r["id"] in set((self.state.get("story") or {}).get("regions_entered") or [])] or [self.state["player"].get("region", "python_village")]
+        book = adventure.of(self.state)
+        return {"board": adventure.board(self.state, open_regions=open_now), "rested": adventure.rested(self.state), "nemesis": book["nemesis"],
+                "duels": book["duels"], "title": book["title"], "caches": book["caches"], "bridges": book["bridges"], "evolved": book["evolved"], "wound": book["wound"],
+                "levels": adventure.REGION_LEVEL, "creatures": {k: [c["name"], c["element"], c["temper"], c["style"]] for k, c in adventure.CREATURES.items()},
+                "here": adventure.levels_here(self.state["player"].get("region", "python_village")), "elites": adventure.ELITES, "stats": book["stats"], "feats": len(book["feats"]),
+                "known": {k: adventure.knowledge(int(v.get("won", 0))) for k, v in book["codex"].items()}}
+
+    def _duel_begin(self, problem: Problem, enc: Encounter) -> dict:
+        """A question answered all at once still has somebody standing behind it.
+        They cast first, once or twice, and each spell broken takes a third off."""
+        if skirmish.available(problem, enc) or enc.repo_id or finalexam.sealed(enc, skirmish.CAPABILITY):
+            return {}
+        rounds = 1 if problem.difficulty in ("GUIDED", "TUTORIAL") else 2
+        return {"rounds": rounds, "done": 0, "won": 0, "seen": [], "rift": None, "band": problem.difficulty}
+
+    def duel_act(self, action: str, value: str = "", how: str = "click") -> dict:
+        enc = self.encounter
+        d = (enc.duel or {}) if enc else {}
+        if not d or not d.get("rounds"):
+            return {"error": "no duel here"}
+        ev, out, foe = [], {}, enc.foe or {}
+        problem = self.by_id.get(enc.problem_id)
+        element = foe.get("element") or self._region_element(problem)
+        intent = skirmish.BY_ELEMENT.get(element if element != elements.NEUTRAL else "", "PRESS")
+        if action == "rift":
+            if d["done"] >= d["rounds"]:
+                return {"done": True, "duel": d}
+            if not d.get("rift"):
+                row = counterspell.pick(intent, d["band"], d["seen"], f"{enc.problem_id}:{d['done']}:{int(enc.started_at)}")
+                d["seen"].append(row["id"])
+                d["rift"] = {"id": row["id"], "at": time.time(), "seconds": counterspell.WINDOW.get(d["band"], 20), "style": foe.get("style") or "fill"}
+            rift = d["rift"]
+            out["rift"] = counterspell.ask(counterspell.BY_ID[rift["id"]], rift["seconds"], enc.problem_id, rift["style"])
+            out["rift"]["left"] = max(1, round(rift["seconds"] - (time.time() - rift["at"])))
+            out["intent"] = {"name": skirmish.INTENTS[intent]["name"], "element": skirmish.INTENTS[intent]["element"], "tell": skirmish.INTENTS[intent]["tell"]}
+        elif action == "seal":
+            rift, d["rift"] = d.get("rift"), None
+            if not rift:
+                return {"error": "nothing is being cast"}
+            row = counterspell.BY_ID[rift["id"]]
+            timed = bool(self.state["settings"].get("spell_timer", True))
+            late = timed and time.time() - rift["at"] > rift["seconds"] + counterspell.GRACE
+            ok = not late and counterspell.answers(row, value, rift["style"])
+            d["done"] += 1
+            d["won"] += ok
+            if ok:
+                d["reflected"] = int(d.get("reflected", 0)) + (how != "click")
+                self.state["stats"]["interrupts"] = int(self.state["stats"].get("interrupts", 0)) + 1
+                ev.append({"t": "counter", "name": skirmish.INTENTS[intent]["name"], "by": "You", "text": ""})
+                ev.append({"t": "hit", "damage": 10, "element": elements.OPPOSED.get(element, ""), "kind": "OPPOSED", "label": "", "crit": how != "click", "how": "return"})
+            else:
+                player, before = self.state["player"], int(self.state["player"]["stamina"])
+                player["stamina"] = max(1, before - max(1, int(round((1 if d["band"] in ("GUIDED", "TUTORIAL") else 3) * adventure.menace(int(player["level"]), int(foe.get("level", 1)))))))
+                ev.append({"t": "act", "id": intent, "name": skirmish.INTENTS[intent]["name"], "element": element})
+                ev.append({"t": "hurt", "name": skirmish.INTENTS[intent]["name"], "damage": before - player["stamina"], "element": element, "text": ""})
+            out["sealed"] = {"ok": ok, "late": bool(late), "why": row["why"], "answer": row["answer"], "code": row["code"].replace(counterspell.HOLE, row["answer"], 1), "makes": repr(row["makes"])}
+        else:
+            return {"error": "unknown action"}
+        enc.duel = d
+        self._write_encounter(enc)
+        self.save()
+        p = self.state["player"]
+        return {**out, "events": ev, "duel": {k: d[k] for k in ("rounds", "done", "won")}, "you": {"stamina": p["stamina"], "stamina_max": p["stamina_max"], "focus": p["mana"], "focus_max": p["mana_max"]}}
+
+    # -- out on the map ----------------------------------------------------
+    def rival_duel(self) -> dict:
+        """Kestrel, on something you half know. Win or lose, you keep the practice."""
+        if self.encounter and self._costs_to_leave(self.encounter):
+            return {"error": "busy", "message": "You are already in a fight."}
+        if self._run_is_open():
+            return {"error": "sealed", "message": "Not during a measured run."}
+        met = int(((self.state.get("story") or {}).get("rival") or {}).get("meetings", 0))
+        if not met:
+            return {"error": "not met", "message": "You have not met her yet."}
+        solved, me = set(self.state["solved_ids"]), []
+        for p in self.teachable:
+            if p.encounter_kind == "CODE_BATTLE" and p.difficulty in ("TUTORIAL", "EASY", "MEDIUM") and p.entry.get("kind") == "function":
+                me.append(p)
+        seen = [p for p in me if p.id in solved] or [p for p in me if p.difficulty == "TUTORIAL"]
+        if not seen:
+            return {"error": "nothing to duel over", "message": "Learn a few things first. She will wait."}
+        self._asked_foe = {"key": "kestrel", "kind": "rival", "marker": str(int(time.time()))}
+        return self.start_encounter(self._rng.choice(seen).id, is_retest=False, reason="DUEL")
+
+    def rune_cache(self, region: str, action: str, value: str = "", how: str = "click", what: str = "") -> dict:
+        """A locked cache on the map, or a bridge that is out. The lock is a line of Python."""
+        bridge = what == "bridge"
+        book = adventure.of(self.state)
+        if region not in adventure.REGION_LEVEL:
+            return {"error": "nowhere"}
+        day = adventure.today()
+        key = f"{region}:bridge" if bridge else f"{region}:{day}"
+        if bridge and region in book["bridges"]:
+            return {"error": "mended", "message": "It is standing. You did that."}
+        if key in book["caches"]:
+            return {"error": "empty", "message": "You have already opened this one today. The runes grow back overnight."}
+        band = "GUIDED" if adventure.REGION_LEVEL[region] < 3 else "EASY" if adventure.REGION_LEVEL[region] < 10 else "MEDIUM"
+        row = sorted((r for r in counterspell.BANK if r["band"] <= counterspell.BAND[band]), key=lambda r: adventure._roll(key, r["id"]))[0]
+        if action == "look":
+            return {"lock": counterspell.ask(row, 0, key, "fill"), "region": region}
+        if not counterspell.answers(row, value):
+            return {"ok": False, "why": "The runes flare and go dark again. Look at what it has to make.", "lock": counterspell.ask(row, 0, key, "fill")}
+        if bridge:
+            book["bridges"].append(region)
+        else:
+            book["caches"] = (book["caches"] + [key])[-60:]
+        lvl = adventure.REGION_LEVEL[region]
+        gold, xp = 15 + 3 * lvl + (8 if how == "type" else 0), 20 + 5 * lvl
+        self.state["player"]["gold"] += gold
+        self.state["player"]["xp"] += xp
+        got = adventure.note(self.state, "cache")
+        drop = None if bridge else items.roll_drop(difficulty=band if band != "GUIDED" else "EASY", rank="A", luck=0.2, is_boss=False, skill="PYTHON", owned=set(self.state["inventory"]), rng=self._rng, upgrade=0, critical=False)
+        if drop:
+            self._take_drop(drop)
+        self.save()
+        return {"ok": True, "gold": gold, "xp": xp, "drop": drop, "why": row["why"], **got}
+
+    def smash(self) -> dict:
+        """A barrel. There is usually something in it, and never much."""
+        row, day = adventure.of(self.state)["broken"], adventure.today()
+        if row["day"] != day:
+            row.update(day=day, n=0)
+        row["n"] += 1
+        gold = self._rng.choice((0, 1, 1, 2, 3, 5)) if row["n"] <= 25 else 0
+        self.state["player"]["gold"] += gold
+        self.save()
+        return {"ok": True, "gold": gold}
+
+    def caught(self, boss_id: str) -> dict:
+        """The one running off with somebody was run down before the trees."""
+        book = adventure.of(self.state)
+        if boss_id not in {b["id"] for b in world.BOSSES} or book["wound"] == boss_id:
+            return {"error": "nobody there"}
+        book["wound"] = boss_id
+        got = adventure.note(self.state, "chase")
+        self.save()
+        return {"ok": True, "text": "It drops what it was carrying and gets away bleeding. Whoever sent it starts the next fight a fifth down.", **got}
+
+    def evolve(self, pet_id: str) -> dict:
+        """A companion who trusts you completely grows into what it was going to be."""
+        book, bonds = adventure.of(self.state), self.state["pets"].get("bond") or {}
+        pet = pets.BY_ID.get(pet_id)
+        owned = set(self.state["pets"].get("found") or [])
+        if pet is None or (owned and pet_id not in owned) or pet_id in book["evolved"]:
+            return {"error": "not that one", "message": "It is already everything it is going to be." if pet_id in book["evolved"] else "You have not met."}
+        rank = pets.bond_rank(int(bonds.get(pet_id, 0)))
+        if rank.index < 2:
+            return {"error": "not yet", "message": f"{pet.name} is not ready. Fight beside it a while longer."}
+        book["evolved"].append(pet_id)
+        got = adventure.note(self.state, "evolve")
+        self.save()
+        return {"ok": True, "pet": pet_id, "name": pet.name, "lines": list(pet.bond_lines[-1:]), **got}
 
     # -- the pouch ---------------------------------------------------------
     def _pouch(self) -> potions.Pouch:
@@ -2125,6 +2328,11 @@ class Game:
             for slot, item_id in equipped.items()
             if slot in ("head", "chest", "hands", "feet", "offhand", "back")
             and item_id in items.BY_ID}
+        held = items.BY_ID.get(equipped.get("weapon", ""))
+        if held is not None:
+            look["_held"] = {"id": held.id, "rarity": held.rarity, "icon": held.icon}
+        look["_worn"].update({slot: {"id": equipped[slot], "rarity": items.BY_ID[equipped[slot]].rarity, "icon": items.BY_ID[equipped[slot]].icon}
+                              for slot in ("trinket", "ring1", "ring2") if equipped.get(slot) in items.BY_ID})
         cls = (self.state.get("class") or {}).get("class", "")
         if cls:
             look["sprite"] = cls
@@ -2535,6 +2743,7 @@ class Game:
             # several kilobytes of source on every state refresh is not what
             # this payload is for. `minirepo_view` is the door for the tree.
             "retreat": self.retreat_view(),
+            "adventure": self.adventure_view(),
             "active_encounter": ({**self.state["encounter"], "repo_files": {}}
                                  if (self.state.get("encounter") or {}).get("repo_id")
                                  else self.state.get("encounter")),
@@ -4911,6 +5120,12 @@ class Game:
         enc.poison = {}
         enc.turn = 1
         self._arm_enemy(problem, enc)
+        asked, self._asked_foe = getattr(self, "_asked_foe", None), None
+        if self._costs_to_leave(enc) and not boss_id:
+            enc.foe = adventure.foe_for(self.state, region=enc.region, asked=asked, problem_id=problem_id)
+            row = adventure.of(self.state)["codex"].setdefault(enc.foe["key"], {"met": 0, "won": 0}) if enc.foe["key"] and enc.foe["rank"] != "rival" else {}
+            row["met"] = int(row.get("met", 0)) + 1
+            enc.duel = self._duel_begin(problem, enc)
         if holdout:
             # Spent on sight, before the payload is built. If this player never
             # submits, the lineage is still gone.
@@ -4983,6 +5198,7 @@ class Game:
             if not view["can_yield"]:
                 return {"error": "not yet", "retreat": view, "message": "Try a few lines first. It has not beaten you yet."}
             gold = view["yield_gold"]
+            adventure.beaten_by(self.state, enc.foe)
             self.state["player"]["gold"] -= gold
             self.state["player"]["combo"] = 0
         row["fights_left"] = self.RETREAT_COOLDOWN
@@ -5099,6 +5315,8 @@ class Game:
         payload = {
             "problem": view,
             "encounter": enc.to_dict(),
+            "foe": enc.foe,
+            "duel": {k: enc.duel[k] for k in ("rounds", "done", "won")} if enc.duel else None,
             "reason": reason,
             "mode": enc.mode,
             "interview_locked": interview,
@@ -6222,8 +6440,9 @@ class Game:
             multiplier += fx.get("retest_bonus", 0.0)
         if solved:
             multiplier *= combat["xp_multiplier"]
-        worth = self._skirmish_settle(problem, enc, code) if solved and code else {}
-        multiplier *= worth.get("multiplier", 1.0)
+        worth = self._skirmish_settle(problem, enc, code) if solved else {}
+        says = worth.get("world") or {}
+        multiplier *= worth.get("multiplier", 1.0) * says.get("xp", 1.0)
         xp = int(round(base_xp * multiplier))
         player["xp"] += xp
 
@@ -6439,12 +6658,15 @@ class Game:
         # reprieve at one health, since killing a player mid-run would destroy
         # graded work in progress.
         stamina_zero = player["stamina"] <= 0
+        marked = adventure.beaten_by(self.state, enc.foe) if stamina_zero and self._costs_to_leave(enc) else None
         death_out = death.check(self.conn, self.state, cause="enemy_turn",
                                 encounter=enc)
         died = bool(death_out.get("died"))
         if died:
             self.state = death_out["state"]
             player = self.state["player"]
+            if marked:
+                adventure.of(self.state)["nemesis"] = marked
         if stamina_zero:
             # DEATH REPLACED THE HEAL, NOT THE TEACHING. The player who reached
             # the floor is the one who most needs the remediation, and that is
@@ -6462,8 +6684,8 @@ class Game:
         if solved:
             drop = items.roll_drop(
                 difficulty=problem.difficulty, rank=rank,
-                luck=fx.get("loot_luck", 0.0),
-                is_boss=self._boss_finisher(enc, solved),
+                luck=fx.get("loot_luck", 0.0) + adventure.RANKS.get((enc.foe or {}).get("rank") or "common", adventure.RANKS["common"])[5],
+                is_boss=self._boss_finisher(enc, solved) or (enc.foe or {}).get("rank") == "nemesis",
                 skill=skill_name,
                 owned=set(self.state["inventory"]),
                 rng=self._rng,

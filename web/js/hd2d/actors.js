@@ -24,6 +24,7 @@ export function loadActors() {
 }
 /* The wardrobe hands over a dressed hero; he is added below the printed cast. */
 let paint = null, waiting = null, version = 0;
+export const SHINE = { of: null };      // wardrobe.js lends its sheen; importing it would be a circle
 export const castVersion = () => version;
 export function wear(figures) {
   waiting = figures; if (!meta || !paint) return;
@@ -79,7 +80,7 @@ function white(key) {
  *
  *  Life is horizontal slices: a slice higher up the body moves further, the
  *  bottom one does not move at all, so nothing slides on the ground. */
-export function drawActor(ctx, key, x, y, height, { time = 0, still = false, flash = 0, alpha = 1, flip = false, lean = 0, squash = 0, seed = 0, life = 1 } = {}) {
+export function drawActor(ctx, key, x, y, height, { time = 0, still = false, flash = 0, alpha = 1, flip = false, lean = 0, squash = 0, seed = 0, life = 1, shine = '' } = {}) {
   const a = actor(key), img = a && cut(key); if (!img) return null;
   const w = height * a.w / a.h, t = time + seed * 1.7, air = (a.air || 0) * height;
   const breath = still ? 0 : Math.sin(t * 2.1) * 0.5 + 0.5;
@@ -99,6 +100,7 @@ export function drawActor(ctx, key, x, y, height, { time = 0, still = false, fla
     }
   };
   pass(img);
+  if (shine) { const s = SHINE.of && SHINE.of(img, time, shine); if (s) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= .75; pass(s); ctx.globalAlpha = alpha; ctx.globalCompositeOperation = 'source-over'; } }
   if (flash > 0.01) { ctx.globalAlpha *= Math.min(1, flash); pass(white(key)); }
   ctx.restore();
   return { x: x - W / 2, y: y - hover - H, w: W, h: H, img, key };

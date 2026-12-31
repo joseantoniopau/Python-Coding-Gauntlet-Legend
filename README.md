@@ -71,6 +71,26 @@ classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
 - **Spells and companions answer things.** The spell that counters what the
   enemy is preparing lights up. Each of the twelve companions has one skill.
 
+**And around the lesson, a role-playing game (1.3).**
+
+![An elite](docs/assets/hd-elite.jpg)
+
+- **Levels you can see.** Every creature wears one. Hunters chase you while they
+  outrank you and leave you alone once they do not. Walking away always works.
+- **Shields and breaks.** Written lines, interrupts and the Python skill a
+  creature hates chip its shield. At zero it is stunned and everything you land
+  counts for more.
+- **A limit move** that builds as you fight, different for each class.
+- **Elites, packs and a nemesis.** Whatever beats you gets a name, a level and a
+  grudge, and waits on the map for you.
+- **Kestrel** will race you, line for line. Win three and she comes to the last fight.
+- **A codex, a notice board, feats and titles.** Learn a creature and your lines
+  land harder on it. Three jobs a day. The first three wins of the day pay extra.
+- **Companions grow up**, legendary gear glows on the map and in the fight, and
+  all six classes have their own look.
+- **Seventeen landmarks**, villagers with days and lanterns, rune caches and
+  broken bridges that open to one line of Python.
+
 What is finally graded is still your code, by the same tests as before. A fight
 with clicked lines cannot rank above A, and mostly clicked ones stop at B, so
 the mastery record still means what it says. See

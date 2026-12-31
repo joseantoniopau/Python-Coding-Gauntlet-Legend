@@ -15,6 +15,7 @@ is right, including ones nobody here thought of.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 
 from . import sandbox
@@ -100,6 +101,62 @@ def client(row: dict, seconds: int, salt: str = "") -> dict:
     """What the page may see: the hole, never the filling."""
     order = sorted([row["answer"], *row["wrong"][:2 if row["band"] == 0 else 3]], key=lambda t: hashlib.sha256((salt + row["id"] + t).encode()).hexdigest())
     return {"id": row["id"], "code": row["code"], "makes": repr(row["makes"]), "options": order, "seconds": seconds}
+
+
+# Three ways to be asked. Which one depends on what is casting: see
+# adventure.CREATURES. All three are about the same line of Python.
+STYLES = ("fill", "read", "fix")
+STYLE_SAYS = {"fill": "Its spell is Python, and there is a piece missing.", "read": "Its spell is whole. Say what it makes, and it has no surprise left.",
+              "fix": "There is a wrong piece in its spell. Put the right one in and it turns on its owner."}
+
+
+def _near(value) -> list:
+    """Values that are wrong in the way a person would be wrong."""
+    if isinstance(value, bool):
+        return [not value, None]
+    if isinstance(value, (int, float)):
+        return [value + 1, value - 1, value * 2 if value else 10]
+    if isinstance(value, str):
+        return [value[::-1] if value[::-1] != value else value + value[:1], value.upper() if value.upper() != value else value.lower(), value[1:], value[:1]]
+    if isinstance(value, (list, tuple)):
+        kind = type(value)
+        return [kind(reversed(value)), kind(value[:-1]), kind(list(value) + list(value[:1])), len(value)]
+    if isinstance(value, dict):
+        return [list(value), list(value.values()), {}]
+    return [None, 0, ""]
+
+
+def values(row: dict) -> list:
+    right, out = repr(row["makes"]), []
+    for v in _near(row["makes"]):
+        if repr(v) != right and v != row["makes"] and repr(v) not in out:
+            out.append(repr(v))
+    return [right, *out[:2 if row["band"] == 0 else 3]]
+
+
+def ask(row: dict, seconds: int, salt: str = "", style: str = "fill") -> dict:
+    """`client`, for whichever way this creature asks."""
+    base = {**client(row, seconds, salt), "style": style if style in STYLES else "fill"}
+    if style == "read":
+        opts = sorted(values(row), key=lambda t: hashlib.sha256((salt + row["id"] + t).encode()).hexdigest())
+        return {**base, "code": row["code"].replace(HOLE, row["answer"], 1), "makes": "", "options": opts}
+    if style == "fix":
+        return {**base, "bad": row["wrong"][0], "options": [o for o in base["options"] if o != row["wrong"][0]]}
+    return base
+
+
+def answers(row: dict, text: str, style: str = "fill") -> bool:
+    if style != "read":
+        return fills(row, text)
+    text = (text or "").strip()
+    if not text or len(text) > 120:
+        return False
+    try:
+        got = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        got = text                      # frost, for 'frost'. The quotes are not the point.
+    want = row["makes"]
+    return type(got) is type(want) and got == want
 
 
 def _run(row: dict, filling: str):
