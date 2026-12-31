@@ -35,3 +35,29 @@ jobs:
       - name: The desktop icon starts a working game
         run: python scripts/ci/check_install.py
         shell: bash
+
+  # The exact lines printed on the site, run the way a player runs them.
+  published:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      GAUNTLET_NO_LAUNCH: "1"
+      GAUNTLET_NO_WINDOW: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts/ci }
+      - name: Mac
+        if: runner.os == 'macOS'
+        run: curl -fsSL https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/install.sh | bash
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: irm https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/install.ps1 | iex
+      - name: The desktop icon starts a working game
+        run: python scripts/ci/check_install.py
+        shell: bash
