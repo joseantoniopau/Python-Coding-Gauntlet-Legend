@@ -19,7 +19,7 @@
  * It styles itself, like fx.js and incantui.js do, so game.css never has to
  * learn that these screens exist.
  */
-import { classFace } from './hd2d/wardrobe.js';
+import { classFace, classFigure, loadClass } from './hd2d/wardrobe.js';
 import { actor, actorsReady, drawActor } from './hd2d/actors.js';
 import { graphics } from './hd2d/prefs.js';
 import { faceHD } from './uikit.js';
@@ -951,6 +951,7 @@ export async function paintClassSelection() {
       <span class="pt-c-habit">${esc(c.habit)}</span>
       <span class="pt-c-body"><b>Rewards</b> ${esc(c.trains)}</span>
       <span class="pt-c-body"><b>Plays like</b> ${esc(c.plays_like)}</span>
+      ${c.fight ? `<span class="pt-c-body"><b>In a fight: ${esc(c.fight.name)}.</b> ${esc(c.fight.text)}</span>` : ''}
       <span class="pt-attrs">${attrs}</span>
       <span class="pt-branches-mini">
         ${(c.branches || []).map(b =>
@@ -975,13 +976,13 @@ export async function paintClassSelection() {
   }
   bind('[data-pt-class]', (node) => {
     const spec = selection.find(c => c.id === node.dataset.ptClass);
-    if (spec) showClassPage(spec, { chosen, tree });
+    if (spec) showClassPage(spec, { chosen, tree, worn: payload.body || 'a' });
   });
   const classCards = $('.pt-classes');
   void tutor.beat('the_disciplines', { valid: () => !!classCards?.isConnected });
 }
 
-function showClassPage(spec, { chosen, tree }) {
+function showClassPage(spec, { chosen, tree, worn = 'a' }) {
   HOST.sfx('select');
   const move = spec.move || {};
   const mine = spec.id === chosen;
@@ -1012,6 +1013,14 @@ function showClassPage(spec, { chosen, tree }) {
   const m = openModal(`
     <h2 style="color:${esc(spec.colour)}">${esc(spec.name.toUpperCase())}</h2>
     <p class="pt-c-epithet">${esc(spec.epithet)}</p>
+    <div class="pt-figs" data-pt-figs></div>
+    ${chosen ? '' : `<div class="actions pt-bodies" id="pt-body" role="group" aria-label="The body you wear it in">
+      <button class="btn active" data-pt-body="a">MALE</button>
+      <button class="btn" data-pt-body="b">FEMALE</button>
+      <span class="small muted">Same gear, same numbers. Yours to choose.</span></div>`}
+    ${spec.fight ? `<div class="frame" style="padding:12px;margin-top:12px"><div class="section-title">IN A FIGHT</div>
+      <p class="small"><b>${esc(spec.fight.name)}.</b> ${esc(spec.fight.text)}</p>
+      <p class="small"><b>Limit: ${esc(spec.fight.limit)}.</b> ${esc(spec.fight.limit_text)}</p></div>` : ''}
     <div class="grid2" style="margin-top:12px">
       <div class="frame" style="padding:12px">
         <div class="section-title">THE HABIT</div>
@@ -1041,21 +1050,20 @@ function showClassPage(spec, { chosen, tree }) {
         <span class="t">${esc(b.name.toUpperCase())}</span>
         <span class="d">${esc(b.blurb)}</span></div>`).join('')}
     </div>
-    <div class="frame" style="padding:12px;margin-top:12px">
-      <div class="section-title">THE BODY YOU WEAR IT IN</div>
-      <p class="small muted">Two authored builds. The discipline, the gear and
-        every number are identical; what changes is the silhouette you walk
-        around in.</p>
-      <div class="actions" id="pt-body">
-        <button class="btn active" data-pt-body="a">MALE</button>
-        <button class="btn" data-pt-body="b">FEMALE</button>
-      </div>
-    </div>
     <div class="actions">
       ${action}
       <button class="btn" data-pt-close>LOOK AGAIN</button>
     </div>`, { wide: true });
   if (!m) return;
+  // The three it can look like, in the body that is lit.
+  const figs = m.querySelector('[data-pt-figs]'), icon = spec.starter_icon || 'sword';
+  const pose = async (body) => {
+    await loadClass(spec.id); if (!figs || !figs.isConnected) return; figs.innerHTML = '';
+    for (const [tier, name] of [['base', 'What you start in'], ['set', spec.signature_set_name || 'Your set'], ['legend', 'A legend']]) {
+      const c = classFigure(spec.id, body, tier, tier === 'base' ? icon : spec.signature_weapon || icon); if (!c) continue; const f = document.createElement('figure'), t = document.createElement('figcaption'); t.textContent = name; f.append(c, t); figs.append(f);
+    }
+  };
+  void pose(chosen ? worn : 'a'); for (let n = m; n && n !== document.body; n = n.parentElement) n.scrollTop = 0;
 
   // The body row is a plain radio: lighting one unlights the other. Wired
   // directly rather than through modalActions, which closes over one action per
@@ -1063,7 +1071,7 @@ function showClassPage(spec, { chosen, tree }) {
   for (const b of m.querySelectorAll('[data-pt-body]')) {
     b.onclick = () => {
       for (const o of m.querySelectorAll('[data-pt-body]')) o.classList.remove('active');
-      b.classList.add('active');
+      b.classList.add('active'); void pose(b.dataset.ptBody);
     };
   }
 

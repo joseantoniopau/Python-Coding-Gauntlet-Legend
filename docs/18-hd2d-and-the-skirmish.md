@@ -14,7 +14,9 @@
 | `gauntlet/engine.py` `duel_act` | The spell in front of a question that is answered whole |
 | `web/js/wild.js` | What creatures and villagers do on the map, vents, the runaway, the minimap |
 | `web/js/journey.js` | Music per place, companions growing up, the chase |
-| `web/js/adventureui.js` | Codex, notice board, feats, rune caches and bridges |
+| `web/js/main.js`, `web/js/main-*.js` | The client: start-up, map and battle, then settings, exam, learning screens, forge, combat side panel, report |
+| `web/js/storybeats.js` | Who stands where in each of the 21 main scenes. `story.BRIEF` has the words |
+| `web/js/adventureui.js` | The story so far, codex, notice board, feats, rune caches and bridges |
 | `scripts/ci/play.py` | A real browser, mouse and keyboard, run on every push |
 | `web/js/fx.js` `skirmish(event)` | How each event looks |
 | `web/js/storystage.js` | Cages, rescues, kidnappings, companions, the portal, the last arrival |
@@ -39,8 +41,20 @@
 7. Nothing on the map is faster than a walk, everything gives up, and nothing
    starts on a player who is nearly out of stamina (`scripts/verify/wild.mjs`).
 8. None of the adventure layer exists in a measured run.
-9. The creature on the map is the creature in the fight: same picture, same
+9. A boss is the boss for every question it asks: `engine._enemy_for` reads the
+   encounter, not the problem.
+10. The creature on the map is the creature in the fight: same picture, same
    level, same element. `adventure.CREATURES` is the only table of them.
+
+## Classes
+
+`skirmish.CRAFTS` is what each class does in a fight, `CLASS_MARK` in `fx.js` is
+how it looks doing it. `classes.SET_PIECES` and `set_piece_due` hand out the
+armour. `wardrobe.suitOf` decides which painting a slot is worn in: `gear.webp`
+has the Analyst's steel, epic and legendary suits and everybody's own clothes,
+and `gear-<class>.webp` has that class's set (`2`), legend (`3`) and other body
+(`b`, and `2m`/`3m` where the face shows). `scripts/art/pack_gear.py` builds all
+of them from sheets painted over the same eighteen poses.
 
 ## Numbers to tune
 
@@ -54,9 +68,11 @@
 ## Art
 
 The HD figures, scenes, gear and objects were generated with Higgsfield for this
-game, then cut and packed by the scripts above. Every monster, elite and
-region hunter has a painting. The other hero classes and the second body share
-the HD hero.
+game, then cut and packed by the scripts above. Every monster, elite,
+region hunter and boss has four: resting, `@a` attack, `@h` hurt, `@d` beaten.
+Companions, young and grown, have `@w` walk, `@a`, `@c` cheer and `@h`. A sheet
+of poses is cut to the same painted area as the resting figure, so nothing
+changes size when it moves.
 
 The creature on an encounter marker is the one that is fought:
 `monsterart.markerCreature` answers for both the map and the fight, and

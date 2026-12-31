@@ -1052,7 +1052,7 @@ class TheNumbersAreTheCodesNumbers(unittest.TestCase):
         self.assertIn("yours to the end", board)
 
     def test_approach_is_a_box_you_write_in_and_not_a_restatement(self):
-        js = (self.WEB / "js" / "main.js").read_text(encoding="utf-8")
+        js = (self.WEB / "js" / "main-combat.js").read_text(encoding="utf-8")
         approach = js.split("function paintApproach(")[1][:1200]
         self.assertIn("textarea", approach)
         self.assertIn("communication self-check", approach)

@@ -9,8 +9,8 @@ import { heroPose, actor, drawActor, actorsReady } from './hd2d/actors.js';
 import { dress } from './hd2d/wardrobe.js';
 import { graphics } from './hd2d/prefs.js';
 
-const LEFT = ['head', 'chest', 'hands', 'feet'], RIGHT = ['weapon', 'offhand', 'ring1', 'ring2', 'trinket'];
-const NAME = { weapon: 'Weapon', offhand: 'Off hand', head: 'Head', chest: 'Chest', hands: 'Hands', feet: 'Feet', ring1: 'Ring', ring2: 'Ring', trinket: 'Trinket' };
+const LEFT = ['head', 'chest', 'cloak', 'hands', 'feet'], RIGHT = ['weapon', 'offhand', 'ring1', 'ring2', 'trinket'];
+const NAME = { weapon: 'Weapon', offhand: 'Off hand', head: 'Head', chest: 'Chest', cloak: 'Cloak', hands: 'Hands', feet: 'Feet', ring1: 'Ring', ring2: 'Ring', trinket: 'Trinket' };
 const FILTERS = [['all', 'All'], ['weapon', 'Weapons'], ['armour', 'Armour'], ['ring', 'Rings'], ['trinket', 'Trinkets'], ['use', 'Potions & scrolls']];
 const family = (s) => (s === 'weapon' ? 'weapon' : /^ring/.test(s) ? 'ring' : s === 'trinket' ? 'trinket' : 'armour');
 const POSES = ['ready', 'strike', 'cast', 'guard', 'victory'];

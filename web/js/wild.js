@@ -114,8 +114,9 @@ export class Wild {
     }
   }
 
-  /** People have a day. They potter about near home while it is light, and go
-   *  and stand on their own doorstep with a lantern when it is not. */
+  /** People have a day. They potter about near home while it is light. When it
+   *  is not they walk back with a lantern and go in, and come to the door if you
+   *  do: nobody who has something to say is ever out of reach. */
   _folk(dt, p, still) {
     const o = this.over, night = ((o.hd && o.hd.mood) || {}).night > .55 && !((o.hd.mood.base || {}).indoor); this.dark = night;
     for (const m of o.markers) {
@@ -128,25 +129,34 @@ export class Wild {
         const ex = s.wx - s.px, ey = s.wy - s.py, e = Math.hypot(ex, ey), v = 30 * dt;
         if (e < 1.2 || s.t < 0) { s.mode = 'idle'; s.t = 2 + R() * 6; } else { go = 1; if (!this.walk(s, ex / e * Math.min(e, v), ey / e * Math.min(e, v))) s.t = -1; }
       } else if (night ? Math.hypot(s.px - hx, s.py - hy) > 2 && s.t < 3 : s.t < 0) { const a = R() * 6.283, r = (1 + R() * 2.4) * T; s.mode = 'walk'; s.wx = night ? hx : hx + Math.cos(a) * r; s.wy = night ? hy : hy + Math.abs(Math.sin(a)) * r * .8; s.t = night ? 12 : 6; }
+      const inside = night && !still && d > 2.3 && s.mode === 'idle' && Math.hypot(s.px - hx, s.py - hy) <= 2; s.home = inside ? (s.home || 0) + dt : 0;
+      s.in = Math.max(0, Math.min(1, (s.in || 0) + (s.home > 1.6 ? dt * 1.6 : -dt * 3)));
       s.move += (go - s.move) * Math.min(1, dt * 8);
     }
   }
   person(m) { return this.folk.get(m.id) || { px: m.x * T, py: m.y * T, face: 1, move: 0 }; }
   /** The villager within reach, wherever the day has taken them. */
   near(px, py, reach = 20) { let best = null, bd = reach; for (const m of this.over.markers) { if (m.kind !== 'npc') continue; const s = this.person(m), d = Math.hypot(s.px - px, s.py - py); if (d < bd) { bd = d; best = m; } } return best; }
-  lanterns() { if (!this.dark) return []; const out = []; for (const s of this.folk.values()) out.push({ x: s.px / T + .5 + s.face * .3, y: 1.1, z: s.py / T + 1.1, r: 3.2, v: [.75, .48, .22] }); return out; }
+  lanterns() { if (!this.dark) return []; const out = []; for (const s of this.folk.values()) if ((s.in || 0) < .6) out.push({ x: s.px / T + .5 + s.face * .3, y: 1.1, z: s.py / T + 1.1, r: 3.2, v: [.75, .48, .22] }); return out; }
 
   /** Somebody is being carried off. It is slower than you, and it is not going
    *  to stop: catch it before it reaches the edge of the map. */
   flee(row, done) {
-    const o = this.over, p = o.player, dir = p.x < 24 ? 1 : -1; let x = p.x, y = p.y;
-    for (let i = 1; i <= 4; i++) if (!o.solid(p.x + dir * i, p.y)) x = p.x + dir * i; else break;
-    this.thief = { px: x * T, py: y * T, face: dir, t: 14, row, done, dir, move: 1, side: 0, trail: 0 }; this.grace = 20;
+    const o = this.over, p = o.player, right = p.x < 24, out = this.way(p.x, p.y, right ? (x) => x >= 44 : (x) => x <= 3) || this.way(p.x, p.y, null);
+    if (!out || out.length < 9) { done(false, { px: p.px, py: p.py }); return; }
+    const at = out[5]; this.thief = { px: at[0] * T, py: at[1] * T, face: right ? 1 : -1, t: 16, row, done, path: out.slice(6), move: 1 }; this.grace = 20;
+  }
+  /** The shortest walk from here to somewhere, or the longest there is. */
+  way(x0, y0, there) {
+    const o = this.over, from = new Map([[`${x0},${y0}`, null]]), q = [[x0, y0]]; let last = q[0], hit = null;
+    for (let i = 0; i < q.length && !hit; i++) { const [x, y] = last = q[i]; if (there && there(x) && i) { hit = last; break; } for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Y = y + b, k = `${X},${Y}`; if (X < 2 || Y < 2 || X > 45 || Y > 31 || from.has(k) || o.solid(X, Y)) continue; from.set(k, last); q.push([X, Y]); } }
+    if (there && !hit) return null; const path = []; for (let c = hit || last; c; c = from.get(`${c[0]},${c[1]}`)) path.unshift(c); return path;
   }
   _thief(dt, p) {
-    const s = this.thief; s.t -= dt; const v = 92 * dt; this.grace = Math.max(this.grace, 3);
-    if (!this.walk(s, s.dir * v, 0)) { if (!s.side || !this.walk(s, 0, s.side * v)) { s.side = s.side ? -s.side : (R() < .5 ? 1 : -1); this.walk(s, 0, s.side * v); } } else if (s.side && R() < dt * 3) s.side = 0;
-    s.face = s.dir; const d = Math.hypot(s.px - p.px, s.py - p.py), end = d < 15 ? true : s.t <= 0 || s.px / T < 3 || s.px / T > 44 ? false : null;
+    const s = this.thief; s.t -= dt; this.grace = Math.max(this.grace, 3); let v = Math.max(52, 92 - (16 - s.t) * 9) * dt; // it is carrying somebody: it tires
+   
+    while (v > 0 && s.path.length) { const [x, y] = s.path[0], ex = x * T - s.px, ey = y * T - s.py, e = Math.hypot(ex, ey); if (e <= v) { s.px = x * T; s.py = y * T; v -= e; s.path.shift(); } else { s.px += ex / e * v; s.py += ey / e * v; if (Math.abs(ex) > 1) s.face = ex > 0 ? 1 : -1; v = 0; } }
+    const d = Math.hypot(s.px - p.px, s.py - p.py), end = d < 15 ? true : s.t <= 0 || !s.path.length ? false : null;
     if (end !== null) { this.thief = null; this.grace = 4; s.done(end, s); }
   }
 

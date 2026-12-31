@@ -426,5 +426,23 @@ class TestTheMusicPlays(unittest.TestCase):
                          f"whatever recording is playing: {bad}")
 
 
+class TestEveryClassIsPainted(unittest.TestCase):
+    def test_each_class_has_its_own_armour_and_both_bodies_on_every_pose(self):
+        import json
+        from pathlib import Path
+        from gauntlet import classes
+        hd = Path(__file__).resolve().parents[1] / "web" / "art" / "hd"
+        poses = json.loads((hd / "gear.json").read_text())["poses"]
+        for spec in classes.CLASSES:
+            own = json.loads((hd / f"gear-{spec.id}.json").read_text())
+            self.assertTrue((hd / f"gear-{spec.id}.webp").exists())
+            self.assertEqual(set(own), set(poses), spec.id)
+            need = {"2", "b"} | ({"3"} if spec.id != "analyst" else set())
+            for pose, suits in own.items():
+                self.assertLessEqual(need, set(suits), (spec.id, pose))
+                for suit in suits.values():
+                    self.assertLessEqual({"body", "head", "hands", "boots"}, set(suit), (spec.id, pose))
+
+
 if __name__ == "__main__":
     unittest.main()

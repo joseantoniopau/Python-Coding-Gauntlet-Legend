@@ -17,7 +17,7 @@ import urllib.parse
 from dataclasses import asdict
 from pathlib import Path
 
-from . import adventure, config, sandbox, world
+from . import adventure, config, sandbox, story, world
 from . import bestiary, classes, dungeons, elements, finalexam, forge
 from . import incantation
 from . import minirepo
@@ -623,6 +623,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     what = str(body.get("do", ""))
                     if what == "codex":
                         return self._json(adventure.codex_view(g.state))
+                    if what == "journal":
+                        return self._json({"entries": story.journal(g.state.get("story", {}))})
                     if what == "feats":
                         return self._json(adventure.feats_view(g.state))
                     if what == "title":

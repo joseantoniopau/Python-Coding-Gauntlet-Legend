@@ -760,7 +760,7 @@ export class Overworld {
 
   /* Something happened at a marker: let the HD set react to it. */
   react(kind, m) {
-    if (kind === 'chest') m.opened = true;
+    if (kind === 'chest') m.opened = true; if (kind !== 'smash') this.cheerUntil = this.time + 1.5;
     if (this.hd && this.hd.active) this.hd.life.event(kind, m.x + 0.5, m.y + 0.8, { tier: this.chestTier });
   }
   /* The better the ground, the better the box. The page inside is a page. */
@@ -866,14 +866,16 @@ export class Overworld {
   _gap(region, grid) {
     const C = tiles.TERRAIN, free = (x, y) => !tiles.isSolid(grid[y][x]) && grid[y][x] !== C.BRIDGE && grid[y][x] !== C.PATH && !this.markers.some(m => Math.abs(m.x - x) < 2 && Math.abs(m.y - y) < 2);
     let best = null, bs = 1e9;
-    for (let y = 4; y < MAP_H - 4; y++) for (let x = 5; x < MAP_W - 9; x++) {
-      if (!free(x, y) || grid[y][x + 1] !== C.WATER) continue; let n = 0; while (n < 9 && grid[y][x + 1 + n] === C.WATER) n++;
+    const look = (what) => { for (let y = 4; y < MAP_H - 4; y++) for (let x = 5; x < MAP_W - 11; x++) {
+      const code = grid[y][x + 1]; if (!free(x, y) || !what.includes(code)) continue; let n = 0; while (n < 9 && what.includes(grid[y][x + 1 + n])) n++;
       let near = false; for (let j = -5; j <= 5 && !near; j++) for (let i = 0; i <= n; i++) if (grid[y + j] && grid[y + j][x + i] === C.BRIDGE) { near = true; break; }
-      if (near || n < 2 || n > 8 || !free(x + 1 + n, y)) continue; const s = hash(`${region.id}:${x}:${y}`) % 1000; if (s < bs) { bs = s; best = { x, y, n }; }
-    }
-    if (!best) return; const done = this.mended && this.mended.has(region.id);
-    if (done) for (let i = 1; i <= best.n; i++) grid[best.y][best.x + i] = C.BRIDGE;
-    else this.markers.push({ kind: 'bridge', x: best.x, y: best.y, run: best.n, id: `${region.id}-bridge` });
+      if (near || n < 2 || n > 8 || !free(x + 1 + n, y)) continue; const s = hash(`${region.id}:${x}:${y}`) % 1000; if (s < bs) { bs = s; best = { x, y, n, code }; }
+    } };
+    // Water first. A place with none has a way through its trees, its rock or its fire instead.
+    look([C.WATER]); if (!best) look([C.LAVA]); if (!best) look([C.TREE, C.CLIFF]);
+    if (!best) return; const done = this.mended && this.mended.has(region.id), wet = best.code === C.WATER || best.code === C.LAVA;
+    if (done) for (let i = 1; i <= best.n; i++) grid[best.y][best.x + i] = wet ? C.BRIDGE : C.PATH;
+    else this.markers.push({ kind: 'bridge', way: wet ? 'bridge' : best.code === C.TREE ? 'trees' : 'rock', x: best.x, y: best.y, run: best.n, id: `${region.id}-bridge` });
   }
 
   load(region, tier = 2, spawn) {
@@ -2399,7 +2401,7 @@ export class Overworld {
         const who = this.wild.person(m), fx = Math.round(who.px), fy = Math.round(who.py);
         const img = villager.idle.down[Math.floor(this.time * 1.5) % 2];
         out.push({ x: m.x, y: m.y, sortY: who.py + T,
-          hd: { key: this._folkFor(m), seed: m.x, flip: who.face > 0, move: who.move, x: who.px + 8, y: who.py + T, w: 24, h: 32 }, draw: (ctx) => {
+          hd: { key: this._folkFor(m), seed: m.x, flip: who.face > 0, move: who.move, fade: who.in || 0, x: who.px + 8, y: who.py + T, w: 24, h: 32 }, draw: (ctx) => {
           sprites.drawGroundShadow(ctx, fx + T / 2, fy + T - 1, 6, 3, 0.3);
           ctx.drawImage(img, fx, fy + T - sprites.HERO_H);
           ctx.fillStyle = '#ffe8a0';
@@ -2573,7 +2575,7 @@ export class Overworld {
         const cfi = c.frame % strip.length;
         const ckey = uc ? this._companionKey(cf, cfi, !c.moving) : '';
         if (ca > 0.004) out.push({ x: Math.floor(c.px / T), y: Math.floor(c.py / T), sortY,
-                   hd: { key: (this.grown && this.grown.has(c.animal) ? 'evo/' : 'pet/') + c.animal + (c.alert && this.time % 1.1 < .4 ? '@a' : ''), alt: 'pet/' + c.animal, move: c.moving ? 1 : 0, scale: this.grown && this.grown.has(c.animal) ? 1.1 : 1, flip: cf === 'right' || (cf !== 'left' && p.px > c.px), fade: 1 - ca,
+                   hd: { key: (this.grown && this.grown.has(c.animal) ? 'evo/' : 'pet/') + c.animal + (c.alert && this.time % 1.1 < .4 ? '@a' : this.time < (this.cheerUntil || 0) ? '@c' : c.moving && this.time * 5.5 % 1 < .5 && !this.reducedMotion ? '@w' : ''), air: this.time < (this.cheerUntil || 0) && !this.reducedMotion ? Math.abs(Math.sin(this.time * 8)) * .22 : 0, alt: 'pet/' + c.animal, move: c.moving ? 1 : 0, scale: this.grown && this.grown.has(c.animal) ? .86 : 1, flip: cf === 'right' || (cf !== 'left' && p.px > c.px), fade: 1 - ca,
                          x: c.px + 8, y: Math.round(c.py) + T, w: cw + 6, h: ch + 12, drop: 2 },
                    draw: (ctx) => {
           const prev = ctx.globalAlpha;

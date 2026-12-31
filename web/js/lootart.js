@@ -2140,13 +2140,14 @@ const SLOT_ALLOWED = {
   hands:   ['gauntlets', 'wraps'],
   feet:    ['boots', 'greaves'],
   ring:    ['ring', 'relic'],
+  cloak:   ['cloak'],
   trinket: ['amulet', 'relic', 'orb', 'hourglass', 'scroll', 'key', 'potion', 'tome', 'feather', 'lens', 'ring'],
   consumable: ['potion', 'scroll', 'relic', 'tome', 'shield', 'orb'],
 };
 
 const SLOT_DEFAULT = {
   weapon: 'sword', offhand: 'shield', head: 'helm', chest: 'chest',
-  hands: 'gauntlets', feet: 'boots', ring: 'ring', trinket: 'amulet',
+  hands: 'gauntlets', feet: 'boots', ring: 'ring', trinket: 'amulet', cloak: 'cloak',
   consumable: 'potion',
 };
 

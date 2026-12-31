@@ -6,7 +6,7 @@
 import { esc } from './uikit.js';
 
 export const GROUPS = [
-  ['You', [['character', 'Gear & bag'], ['party', 'Skills & companions'], ['codex', 'Codex of creatures'], ['feats', 'Feats & titles'], ['status', 'What you have proved'], ['arts', 'Secret arts'], ['regalia', 'Companion regalia']]],
+  ['You', [['character', 'Gear & bag'], ['party', 'Skills & companions'], ['saga', 'The story so far'], ['codex', 'Codex of creatures'], ['feats', 'Feats & titles'], ['status', 'What you have proved'], ['arts', 'Secret arts'], ['regalia', 'Companion regalia']]],
   ['The road', [['ledger', 'What to do next'], ['board', 'Notice board'], ['quests', 'Quests'], ['map', 'Map'], ['town', 'Town square'], ['hunt', 'The hunt'], ['keys', 'Boss keys'], ['rollcall', 'The captives'], ['sage', 'The sage here'], ['sanctuaries', 'Hidden healers'], ['finale', 'The last scene']]],
   ['Learn', [['practice', 'Practice session'], ['journal', 'My code & notes'], ['grimoire', 'Pattern cards'], ['repos', 'Mini-repos'], ['interview', 'Timed practice'], ['exam', 'The practical test']]],
   ['Game', [['settings', 'Settings'], ['saves', 'Saves'], ['seed', 'This world']]],

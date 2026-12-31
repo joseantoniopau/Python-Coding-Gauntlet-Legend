@@ -22,6 +22,8 @@ Wiring is documented at the bottom of the file, in WIRING.
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field, replace
 
 from . import curriculum
@@ -2660,6 +2662,127 @@ SET_PIECES = {
 # The API the engine actually calls
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# What is said on the stage
+# ---------------------------------------------------------------------------
+# The beats above are the record, and the journal keeps every word of them. A
+# scene somebody is watching with a thumb on SPACE wants fewer: one breath to a
+# picture, the same three thoughts in the same order.
+BRIEF: dict = {
+    "main_00_the_shattering": (
+        "This realm ran on one language. It was called the Source.",
+        "The Null King did not break it. He took away its names.",
+        "You held these walls for years and never learned to speak it. Then one day that stopped working.",
+        "BYTE is in the square. Start there."),
+    "main_01_half_spoken": (
+        "Three drills. Your syntax is slow, not wrong.",
+        "Slow costs you the first four minutes of everything.",
+        "I am not here to teach you what a dictionary is. I am here to make typing one free."),
+    "main_02_the_village_stands": (
+        "Look at the east row. Roof, door, glass in the window.",
+        "Nobody rebuilt that. It stands because somebody nearby can say what it is.",
+        "That is you. It is not a metaphor. It is load-bearing fluency."),
+    "main_03_weeds": (
+        "Half-formed statements grow out here, like weeds.",
+        "Three with no help from me. That is the number I was counting.",
+        "South of here the Armorer keeps the broken programs. Go and see her."),
+    "main_04_the_bargain": (
+        "Every crack in these plates is a bug in some program. Mine too.",
+        "Here is the bargain: your armour only mends by debugging.",
+        "You read other people's code well. Now do it to your own."),
+    "main_05_one_key": (
+        "Every vault here opens to one rune. Nobody searches.",
+        "'Have I seen this before?' should cost one line and no thought.",
+        "Learn it here. You will meet it everywhere, wearing a hat."),
+    "main_06_the_titan_waits": (
+        "It never attacked you. It outlasted people who compared everything to everything.",
+        "You made one pass and kept a record.",
+        "A little memory, bought once, and you never do the work twice."),
+    "main_07_the_grove": (
+        "The trees rearrange their letters when you look away.",
+        "Say what makes two of them the same before you write anything.",
+        "If you cannot say it, you do not have a plan yet. You have a mood."),
+    "main_08_from_zero": (
+        "Alcoves, numbered from zero. The last is one short of the count.",
+        "Half of what is ahead is an index and a boundary.",
+        "The Hydra lives here. It grows a head for every duplicate you miss."),
+    "main_09_the_frame": (
+        "Watch the frame. It grows on the right and gives ground on the left.",
+        "It never goes back to the start. Starting over is how the Wraith eats.",
+        "Two indices. One pass."),
+    "main_10_two_lanterns": (
+        "Two lanterns, one at each end of the bridge, walking toward each other.",
+        "Too small, move the left. Too large, move the right.",
+        "It only works on a sorted bridge. Sorting first is a bargain."),
+    "main_11_last_in": (
+        "Carts unload from the top. The lift takes whoever waited longest.",
+        "Anything nested is a stack. Anything fair is a queue.",
+        "You will meet both again in the Wastes, under other names."),
+    "main_12_the_floor_turns": (
+        "The whole floor turns. Flip it, then reverse each row.",
+        "A grid is a list of lists until you need a neighbour. Then it is a graph.",
+        "Remember that. It is the only bridge to the Wastes."),
+    "main_13_forest_inside": (
+        "Every clearing holds a smaller copy of this forest.",
+        "Say where it stops. Then say what you do with the answer from below.",
+        "There is no third part."),
+    "main_14_every_branch": (
+        "A tree is recursion that somebody drew.",
+        "One child is not a leaf, whatever the Ent tells you.",
+        "The Dragon will ask you to check only its children. Decline."),
+    "main_15_rings_of_light": (
+        "Light spreads in rings. The first to touch your goal is the shortest road.",
+        "Mark a ruin when it joins the queue, not when it leaves.",
+        "Depth is for every road. Breadth is for the short one."),
+    "main_16_already_paid": (
+        "Every tile you have solved stays lit. Walk it again for nothing.",
+        "Notice it asks the same question twice, and refuse to answer twice.",
+        "No cleverness. Only bookkeeping."),
+    "main_17_the_climb": (
+        "Each floor holds twice the enemies of the one below.",
+        "One after another adds. One inside another multiplies.",
+        "Say the cost before anybody asks."),
+    "main_18_sand_and_clock": (
+        "Nothing new is taught here. You already know it.",
+        "Hesitation is the gap between seeing a problem and starting it.",
+        "We are going to make that gap small."),
+    "main_19_nothing_labelled": (
+        "No signposts. Nothing here will tell you which pattern it wants.",
+        "That is not cruel. Nobody out there labels them either.",
+        "Walk me through your approach before you write anything."),
+    "main_20_what_it_was_for": (
+        "The Null King is not killed. He is named, out loud, by somebody who can say why.",
+        "The Source was never a weapon. It was a way to say what should happen, and then it did.",
+        "You could always see it. Now you can say it."),
+}
+
+
+def brief(lines, limit: int = 118) -> list:
+    """The same speech cut at a full stop, for the ones nobody shortened by hand."""
+    out = []
+    for line in lines:
+        got = ""
+        for part in re.split(r"(?<=[.!?])\s+", str(line)):
+            if got and len(got) + len(part) + 1 > limit:
+                break
+            got = f"{got} {part}".strip()
+        out.append(got)
+    return out
+
+
+def journal(story_state: dict) -> list:
+    """Everything that has been said to you, in full, in the order it was said."""
+    book = {}
+    for beat in MAIN_QUEST:
+        book[beat.id] = _entry("main", beat.id, beat.title, beat.speaker, beat.region, beat.lines, {}, beat.objective, {"act": beat.act})
+    for chain in SIDE_CHAINS:
+        for step in chain.steps:
+            book[step.id] = _entry("chain", step.id, step.title, chain.mentor, chain.region, step.lines, {}, step.objective, {"chain_title": chain.title})
+    for m in MILESTONES:
+        book[m.id] = _entry("milestone", m.id, m.name, m.speaker, "", (m.line,), {})
+    return [book[i] for i in story_state.get("fired", []) if i in book]
+
+
 _KIND_ORDER = {"main": 0, "chain": 1, "milestone": 2, "rival": 3}
 
 
@@ -2667,7 +2790,8 @@ def _entry(kind: str, ident: str, title: str, speaker: str, region: str,
            lines, reward: dict, objective: str = "", extra: dict | None = None) -> dict:
     payload = {"kind": kind, "id": ident, "title": title, "speaker": speaker,
                "speaker_name": _speaker_name(speaker), "region": region,
-               "lines": list(lines), "reward": dict(reward), "objective": objective}
+               "lines": list(lines), "reward": dict(reward), "objective": objective,
+               "brief": list(BRIEF.get(ident) or brief(lines))}
     if extra:
         payload.update(extra)
     return payload
@@ -2988,6 +3112,9 @@ def validate() -> list:
     """Every id this module points at must resolve. Cheap enough to assert in a
     test and it catches the whole class of typo that silently renders nothing."""
     problems = []
+    for beat in MAIN_QUEST:
+        if len(BRIEF.get(beat.id, ())) != len(beat.lines):
+            problems.append(f"{beat.id}: the stage version does not match the record")
 
     def check_reward(where: str, reward: dict, region: str = ""):
         for key in reward:

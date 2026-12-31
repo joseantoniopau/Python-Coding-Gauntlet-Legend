@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import time
 
-from . import world
+from . import items, world
 
 STATE_KEY = "adventure"
 
@@ -272,6 +272,9 @@ FEATS = [
     ("chase1", "Not This Time", "Catch a captor before it gets away.", "chase", 1, "the Swift"),
     ("evo1", "Grown Up", "Help a companion grow into its full form.", "evolve", 1, "the Beloved"),
 ]
+# Some feats hand you something to wear. feat: item
+CLOAKS = {"ten_wins": "travellers_cloak", "elite1": "crimson_mantle", "board1": "leafwarden_cloak",
+          "know1": "starfall_cloak", "nem1": "runebound_shroud", "evo1": "phoenix_mantle"}
 FEAT_BY_ID = {f[0]: f for f in FEATS}
 
 
@@ -291,13 +294,17 @@ def note(state: dict, event: str, n: int = 1, *, region: str = "") -> dict:
     for fid, name, text, stat, need, title in FEATS:
         if stat == event and fid not in book["feats"] and book["stats"][event] >= need:
             book["feats"].append(fid)
-            out["feats"].append({"id": fid, "name": name, "text": text, "title": title})
+            gift = CLOAKS.get(fid, "")
+            bag = state.setdefault("inventory", [])
+            if gift and gift not in bag:
+                bag.append(gift)
+            out["feats"].append({"id": fid, "name": name, "text": text, "title": title, "gift": items.BY_ID[gift].name if gift else ""})
     return out
 
 
 def feats_view(state: dict) -> dict:
     book = of(state)
-    return {"title": book["title"], "rows": [{"id": f[0], "name": f[1], "text": f[2], "title": f[5], "need": f[4], "have": min(f[4], int(book["stats"].get(f[3], 0))), "done": f[0] in book["feats"]} for f in FEATS]}
+    return {"title": book["title"], "rows": [{"id": f[0], "name": f[1], "text": f[2], "title": f[5], "gift": items.BY_ID[CLOAKS[f[0]]].name if f[0] in CLOAKS else "", "need": f[4], "have": min(f[4], int(book["stats"].get(f[3], 0))), "done": f[0] in book["feats"]} for f in FEATS]}
 
 
 def wear_title(state: dict, feat_id: str) -> dict:

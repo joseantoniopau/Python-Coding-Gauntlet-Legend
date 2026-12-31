@@ -473,6 +473,18 @@ const CRY_FAMILY = {
   NEUTRAL:   { p: 1.00, d: 1.00, over: '' },
 };
 
+/* AND WHOSE THROAT IT IS. A plan and a family make sixty-three voices, and there
+ * are more creatures than that. So every name also sings its own few notes in its
+ * own register: how high, how long, how many, up or down. All of it is read off
+ * the name, so a creature added tomorrow has a voice of its own tonight. */
+const STEPS = [0, 2, 3, 5, 7, 8, 10, 12];
+export function voiceOf(name) {
+  let h = 2166136261; for (const c of String(name || '')) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  const roll = (n) => { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; h = (h ^ (h >>> 13)) >>> 0; return h % n; };
+  const n = 2 + roll(4), notes = []; let at = roll(8); for (let i = 0; i < n; i++) { notes.push(STEPS[at]); at = Math.max(0, Math.min(7, at + roll(7) - 3)); }
+  return { p: .84 + roll(33) / 100, d: .82 + roll(41) / 100, notes, gap: .055 + roll(8) * .012, wave: ['triangle', 'square', 'sawtooth', 'sine'][roll(4)], slide: .82 + roll(40) / 100 };
+}
+
 /* The shipped music fader over the shipped effects fader. Anything MOVED from
  * the music bus to the effects bus is scaled by this so the move is audible as
  * a change of fader and not as a change of level. */
@@ -2215,8 +2227,9 @@ class MetalRig {
     const kind = CRY_PLANS.includes(plan) ? plan : this.cryPlan(name, role);
     const fam = CRY_FAMILY[String(family || '').toUpperCase()] || CRY_FAMILY.NEUTRAL;
     const big = /ELITE|APEX|BOSS|LEGENDARY/i.test(String(tier));
-    const p = fam.p * (big ? 0.78 : 1);          // bigger throat, lower voice
-    const d = fam.d * (big ? 1.30 : 1);          // and a longer one
+    const own = voiceOf(name);
+    const p = fam.p * own.p * (big ? 0.78 : 1);  // bigger throat, lower voice
+    const d = fam.d * own.d * (big ? 1.30 : 1);  // and a longer one
     const g = Math.max(0.3, Math.min(1.6, power));
     const rnd = () => Math.random();
 
@@ -2310,6 +2323,14 @@ class MetalRig {
         this._tone(t + 0.30, 0.50 * d, 0.20 * g,
                    { from: 240 * p, to: 330 * p, type: 'sawtooth', lp: 2600, dest: G });
     }
+
+    // Its own few notes, under the plan's register and never louder than it.
+    // Something with no lungs clicks them instead of singing them.
+    own.notes.forEach((s, i) => {
+      const f = ({ heavy: 92, dragon: 104, legless: 150, runner: 240, creeper: 620, swarm: 480, flyer: 700, elemental: 520 }[kind] || 300) * p * 2 ** (s / 12), at = t + 0.03 + i * own.gap * 1.6 * d;
+      if (kind === 'skeletal') this._noise(at, 0.03, 0.24 * g, { bp: f * 5, q: 9, dest: G });
+      else this._tone(at, own.gap * 2.2 * d, 0.10 * g, { from: f, to: f * own.slide, type: own.wave, bp: f * 2, q: 2.2, dest: G });
+    });
 
     /* The family tint. One layer, on top of a plan that is already finished —
      * so it colours the cry without ever being able to restructure it. */

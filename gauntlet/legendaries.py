@@ -227,6 +227,7 @@ LOOTART_SLOT_ALLOWED = {
                 "potion"),
     "head": ("helm", "crown", "hood", "lens"),
     "chest": ("plate", "chest", "robe", "cloak"),
+    "cloak": ("cloak",),
     "hands": ("gauntlets", "wraps"),
     "feet": ("boots", "greaves"),
     "ring": ("ring", "relic"),

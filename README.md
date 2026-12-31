@@ -71,7 +71,7 @@ classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
 - **Spells and companions answer things.** The spell that counters what the
   enemy is preparing lights up. Each of the twelve companions has one skill.
 
-**And around the lesson, a role-playing game (1.3).**
+**And around the lesson, a role-playing game.**
 
 ![An elite](docs/assets/hd-elite.jpg)
 
@@ -88,8 +88,31 @@ classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
   land harder on it. Three jobs a day. The first three wins of the day pay extra.
 - **Companions grow up**, legendary gear glows on the map and in the fight, and
   all six classes have their own look.
-- **Seventeen landmarks**, villagers with days and lanterns, rune caches and
-  broken bridges that open to one line of Python.
+- **Seventeen landmarks**, villagers who go indoors at night, rune caches, and a
+  broken bridge, hidden path or sealed way in every region that opens to one
+  line of Python.
+
+**New in 1.4.**
+
+![Kestrel strikes](docs/assets/hd-kestrel.jpg)
+
+![The six classes in their own clothes, their own armour, and a legend](docs/assets/hd-classes.jpg)
+
+- **Six classes that stay themselves.** Each has two bodies, its own armour set
+  and its own legendary armour, on every pose, on the map and in a fight.
+- **Six ways to fight.** Every class has a craft that is always working for it and
+  a limit move nobody else has. Your class set comes one piece at a time from
+  your first five bosses, and sometimes from an elite.
+- **Everything you fight is painted four ways:** standing, striking, hurt and
+  beaten. Companions walk, attack, cheer and flinch, before and after they grow.
+- **Bosses fight in three acts,** each with a new shield, and stay the same boss
+  for every question they ask.
+- **Cloaks.** Six of them, earned by feats and never sold.
+- **The story is staged by hand** and says less at a time. The full text is kept
+  under *The story so far*, where any scene can be watched again.
+- **When somebody is carried off, you can run it down.** Whoever sent it starts
+  the next fight hurt.
+- **Every creature has its own voice.**
 
 What is finally graded is still your code, by the same tests as before. A fight
 with clicked lines cannot rank above A, and mostly clicked ones stop at B, so

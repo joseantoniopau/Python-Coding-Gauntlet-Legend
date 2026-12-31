@@ -1856,6 +1856,32 @@ SET_REQUESTS = {
 }
 
 
+# THE SETS, PUT WHERE THE GAME CAN SEE THEM. All six were written, balanced and
+# tested here and then never added to items.py, so no save ever held a piece of
+# one. The weapons stay out: forge.py makes those. `source="class"` keeps the
+# pieces out of random chests, where five in six would be somebody else's.
+for _req in GEAR_REQUESTS:
+    if _req.set_id and _req.id not in items.BY_ID:
+        _piece = items._i(**{**_req.as_item_kwargs(), "source": "class"})
+        items.CATALOGUE.append(_piece)
+        items.BY_ID[_piece.id] = _piece
+for _key, _set in SET_REQUESTS.items():
+    items.SETS.setdefault(_key, {k: _set[k] for k in ("name", "blurb", "bonuses")})
+SET_PIECES = {s["class_id"]: tuple(g.id for slot in ("chest", "head", "hands", "feet", "trinket") for g in GEAR_REQUESTS if g.set_id == key and g.slot == slot)
+              for key, s in SET_REQUESTS.items()}
+
+
+def set_piece_due(class_id: str, inventory, bosses: int, *, bonus: bool = False) -> str:
+    """The next piece of your own set, if one is owed. One for each of the first
+    five bosses, or sooner from an elite that was carrying it. A save that beat
+    its bosses before any of this existed is owed them too, one win at a time."""
+    pieces = SET_PIECES.get(class_id, ())
+    missing = [p for p in pieces if p not in inventory]
+    if missing and (bonus or len(pieces) - len(missing) < min(len(pieces), int(bosses))):
+        return missing[0]
+    return ""
+
+
 def equippable(item_id: str, class_id: str) -> bool:
     """Class gate for equipment. Unknown items are wearable — restriction is a
     property a piece opts into, never a default."""
@@ -2753,7 +2779,8 @@ def self_check() -> dict:
             missing_gear.append(f"{spec.id}: signature set {spec.signature_set}")
         if spec.move not in MOVE_BY_ID:
             missing_gear.append(f"{spec.id}: move {spec.move}")
-    already = sorted(set(GEAR_BY_ID) & set(items.BY_ID))
+    already = sorted(i for i in set(GEAR_BY_ID) & set(items.BY_ID) if items.BY_ID[i].source != "class")
+    missing_gear += [f"{i}: written and not in the game" for s in SET_PIECES.values() for i in s if i not in items.BY_ID]
     if already:
         missing_gear.append(f"requested ids already taken in items.py: {already}")
     if missing_gear:

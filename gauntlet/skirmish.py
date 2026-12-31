@@ -317,7 +317,7 @@ def candidates(problem, st: dict, count: int) -> list:
 # The fight
 # ==========================================================================
 
-def begin(problem, enc, *, region_element: str = "", affinities=(), boss: bool = False, phase: int = 0, foe: dict | None = None, me: int = 1) -> dict:
+def begin(problem, enc, *, region_element: str = "", affinities=(), boss: bool = False, phase: int = 0, foe: dict | None = None, me: int = 1, cls: str = "") -> dict:
     made = plan(problem)
     if not made["steps"]:
         return {}
@@ -336,7 +336,7 @@ def begin(problem, enc, *, region_element: str = "", affinities=(), boss: bool =
           "elements": [e for e in (affinities or [region_element]) if e] or [elements.NEUTRAL], "band": problem.difficulty}
     weak = WEAK.get(problem.pattern)
     shield = 2 + (problem.difficulty not in EARLY) + rank[4] + (3 if boss else 0)
-    st.update(rank=foe.get("rank") or "common", level=int(foe.get("level") or me), me=int(me), known=int(foe.get("known") or 0), style=foe.get("style") or "fill",
+    st.update(cls=cls if cls in CRAFTS else "", momentum=0, rank=foe.get("rank") or "common", level=int(foe.get("level") or me), me=int(me), known=int(foe.get("known") or 0), style=foe.get("style") or "fill",
               shield=shield, shield_max=shield, broken=0, limit=0, act=1, apt=0, breaks=0, limits=0, reflected=0, weak=[weak[0], weak[1]] if weak else [],
               pack=_pack(st, problem, foe, boss))
     if st["rank"] == "rival":
@@ -426,7 +426,10 @@ def _phase(st: dict, ev: list) -> None:
     """A boss is three fights. Each one starts with a new shield."""
     if not st.get("boss") or st["hp"] <= 0:
         return
-    act = 3 if st["hp"] <= st["hp_max"] / 3 else 2 if st["hp"] <= st["hp_max"] * 2 / 3 else 1
+    # By blood or by lines, whichever comes first: a short spell is finished long
+    # before a boss is, and it still owes you all three acts.
+    done = max(1 - st["hp"] / st["hp_max"], (st["i"] + 1) / max(1, len(st["steps"])) - .08)
+    act = min(st.get("act", 1) + 1, 3 if done >= 2 / 3 else 2 if done >= 1 / 3 else 1)
     if act <= st.get("act", 1):
         return
     st["act"], st["broken"] = act, 0
@@ -442,12 +445,25 @@ def _phase(st: dict, ev: list) -> None:
 
 
 def charge(st: dict, n: int) -> None:
-    st["limit"] = min(100, st.get("limit", 0) + int(n))
+    st["limit"] = min(100, st.get("limit", 0) + int(round(n * (1.4 if st.get("cls") == "artificer" else 1))))
 
 
 LIMITS = {
     "analyst": "The Whole Argument", "berserker": "First Draft, Last Word", "archivist": "Everything Ever Read", "warden": "Nothing Gets Past",
     "artificer": "Built To Do This", "seer": "Seen Coming", "": "Stand and Deliver",
+}
+
+
+# WHO YOU ARE, IN A FIGHT. Each class has one thing that is always true of it and
+# one thing its limit does that nobody else's does. They are worth about the same
+# over a fight and each one leans on the habit the class was written around.
+CRAFTS = {
+    "analyst": ("Finds the flaw", "The right idea takes two shields off it, not one.", "Takes every shield it has left."),
+    "berserker": ("Momentum", "Each right line in a row hits harder, up to half as hard again. A miss ends it.", "Hits half as hard again."),
+    "archivist": ("Nothing forgotten", "Every right line gives back two more focus.", "Fills your focus."),
+    "warden": ("Braced", "Everything that hits you hits a quarter less hard.", "Heals a third of your stamina and wards you twice."),
+    "artificer": ("Prepared", "Your limit fills almost half as fast again.", "Your companion is ready, and its spell is two turns further off."),
+    "seer": ("Already read it", "Six more seconds on every interrupt, and each one takes another shield.", "Whatever it was about to do never happens."),
 }
 
 
@@ -457,13 +473,25 @@ def limit(st: dict, name: str, element: str, ev: list, *, pet: str = "") -> dict
         return {"error": "not ready", "message": "Your limit is not full yet. Written lines, broken spells and hits you take all fill it."}
     st["limit"], st["limits"] = 0, st["limits"] + 1
     together = bool(st.get("broken"))
-    ev.append({"t": "limit", "name": name, "together": together, "pet": pet if together else "", "element": element,
+    cls, out = st.get("cls", ""), {}
+    ev.append({"t": "limit", "name": name, "cls": cls, "together": together, "pet": pet if together else "", "element": element,
                "text": f"{name}." + (" It is wide open, and everybody goes in at once." if together else "")})
     for m in st.get("pack") or ():
         m["hp"] = 0
-    _hurt_foe(st, max(22, st["hp_max"] // (3 if together else 4)), element, ev, crit=True, how="limit", chips=2)
-    _spent(st, ev)
-    return {}
+    _hurt_foe(st, int(max(22, st["hp_max"] // (3 if together else 4)) * (1.5 if cls == "berserker" else 1)), element, ev, crit=True, how="limit", chips=99 if cls == "analyst" else 2)
+    if _spent(st, ev):
+        return out
+    if cls == "archivist":
+        out["focus"] = 999
+    elif cls == "warden":
+        out["heal"], st["ward"] = 1 / 3, min(3, st["ward"] + 2)
+    elif cls == "artificer":
+        st["pet"] = PET_FULL
+        st["intent"]["in"] = min(5, st["intent"]["in"] + 2)
+        st["rift"] = None
+    elif cls == "seer":
+        countered(st, ev, name)
+    return out
 
 
 def _drain(st: dict, damage: int) -> None:
@@ -505,7 +533,7 @@ def countered(st: dict, ev: list, by: str) -> None:
     st["counters"] += 1
     st["opening"] = 1
     charge(st, 15)
-    _chip(st, 1, ev)
+    _chip(st, 2 if st.get("cls") == "seer" else 1, ev)
     st["gain"] = st.get("gain", 0) + 3
     ev.append({"t": "counter", "name": was, "by": by, "text": f"{by} answers {was}. It never happens, and your next strike lands on an opening."})
     _next_intent(st)
@@ -522,7 +550,7 @@ def strike(problem, st: dict, text: str, how: str, *, element: str, bond_element
         ok, why = _in_place(problem, st, here, text)
     st["spell_used"] = False
     if not ok:
-        st["streak"], st["missed"] = 0, st["missed"] + 1
+        st["streak"], st["missed"], st["momentum"] = 0, st["missed"] + 1, 0
         if st.get("race"):
             st["race"] = max(0, st["race"] - 2)
         return {"ok": False, "events": ev, "why": why or "Nothing was written."}
@@ -532,6 +560,9 @@ def strike(problem, st: dict, text: str, how: str, *, element: str, bond_element
     st["streak"] = st["streak"] + 1 if how != "click" else 0
     st["best"] = max(st["best"], st["streak"])
     base = HIT[how] + min(12, 2 * max(0, st["streak"] - 1))
+    if st.get("cls") == "berserker":
+        base = int(round(base * (1 + 0.1 * st.get("momentum", 0))))
+        st["momentum"] = min(5, st.get("momentum", 0) + 1)
     if st["opening"]:
         base, st["opening"] = int(base * 1.5), 0
     if st["brand"]:
@@ -541,9 +572,9 @@ def strike(problem, st: dict, text: str, how: str, *, element: str, bond_element
     charge(st, 8 if how == "click" else 18)
     if st.get("race"):
         st["race"] = max(0, st["race"] - 1)
-    _hurt_foe(st, base, element, ev, crit=how != "click", how=how, apt=apt)
+    _hurt_foe(st, base, element, ev, crit=how != "click", how=how, apt=apt, chips=int(apt and st.get("cls") == "analyst"))
     st["pet"] = min(PET_FULL, st["pet"] + (1 if how == "click" else 2))
-    st["gain"] = st.get("gain", 0) + FOCUS[how]
+    st["gain"] = st.get("gain", 0) + FOCUS[how] + (2 if st.get("cls") == "archivist" else 0)
     st["i"] += 1
     st["open"] = st["band"] in EARLY
     if st["i"] < len(st["steps"]):
@@ -631,7 +662,7 @@ def open_rift(st: dict, ev: list) -> None:
     """The enemy's spell, as code, with a piece missing. One attempt."""
     row = counterspell.pick(st["intent"]["id"], "BOSS" if st["boss"] else st["band"], st.setdefault("read", []), f"{st['problem']}:{st['seq']}")
     st["read"] = (st["read"] + [row["id"]])[-12:]
-    st["rift"] = {"id": row["id"], "at": 0.0, "seconds": counterspell.WINDOW.get(st["band"], 20), "style": st.get("style", "fill")}
+    st["rift"] = {"id": row["id"], "at": 0.0, "seconds": counterspell.WINDOW.get(st["band"], 20) + (6 if st.get("cls") == "seer" else 0), "style": st.get("style", "fill")}
     ev.append({"t": "rift", "text": counterspell.STYLE_SAYS[st["rift"]["style"]]})
 
 
@@ -817,6 +848,9 @@ def view(problem, st: dict, *, options: bool = True) -> dict:
                 "options": candidates(problem, st, 3 if st["band"] in ("GUIDED", "TUTORIAL") else 4) if options and st["open"] and not done else [],
                 "hits": HIT, "style": st.get("style", "fill"), "weak": (st.get("weak") or [""])[0], "pack": st.get("pack") or [],
                 **{k: st.get(k, 0) for k in ("level", "me", "known", "shield", "shield_max", "broken", "limit", "act", "race")}, "rank": st.get("rank", "common")})
+    craft = CRAFTS.get(st.get("cls", ""))
+    if craft:
+        out["craft"] = {"cls": st["cls"], "name": craft[0], "text": craft[1], "limit": LIMITS[st["cls"]], "limit_text": craft[2], "momentum": st.get("momentum", 0)}
     if intent:
         spec = INTENTS[intent["id"]]
         answers = [s for s, v in SPELLS.items() if intent["id"] in v["counter"]] + ["breakpoint"]

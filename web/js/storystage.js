@@ -15,6 +15,7 @@ import { audio } from './audio.js';
 import { cinematicFrame } from './cinema.js';
 import { createSceneHD, sceneReady, loadStage, loadPlate, folkKey, portraitHD } from './hd2d/scene.js';
 import { graphics } from './hd2d/prefs.js';
+import { BEATS } from './storybeats.js';
 
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter(Boolean);
 const HERO = 'hero/you/ready', HERO_FACE = 'hero/you/down/1', HERO_BACK = 'hero/you/up/1';
@@ -120,11 +121,18 @@ export function arrivalScene(who, region) {
 }
 
 export function beatScene(e, world) {
-  const lines = list(e && e.lines); if (!lines.length) return null; const nar = !e.speaker || e.speaker === 'narrator', m = (world && world.mentors && world.mentors[e.speaker]) || {}, name = nar ? '' : e.speaker_name || m.name || e.speaker, k = nar ? '' : folkKey(e.speaker, e.portrait || m.sprite, name), big = /^boss\//.test(k);
+  const lines = list(e && (e.brief || e.lines)); if (!lines.length) return null; const nar = !e.speaker || e.speaker === 'narrator', m = (world && world.mentors && world.mentors[e.speaker]) || {}, name = nar ? '' : e.speaker_name || m.name || e.speaker, k = nar ? '' : folkKey(e.speaker, e.portrait || m.sprite, name), big = /^boss\//.test(k);
   const king = nar && /null king/i.test(lines.join(' ')), region = e.region || (world && world.here) || 'python_village', fx = [COLD.test(region) ? 'snow' : 'dust', e.kind === 'main' && 'embers'].filter(Boolean);
   const other = k ? { key: k, x: big ? 900 : 830, y: 646, s: big ? .8 : 1.04, seed: 7, glow: WARM } : null, first = { key: HERO, x: 420, y: 646, from: { x: 120 } };
   const beats = lines.map((l, i) => ({ act: (e.title || '').toUpperCase(), dark: nar ? .34 : .16, fx, zoom: i % 2 ? [1.2, 1.12] : [1.02, 1.12], focus: other && i % 2 ? 760 : 640,
     cast: nar ? (king && /null king/i.test(l) ? [{ key: HERO_BACK, x: 420, y: 650 }, { key: 'king/still', x: 860, y: 620, s: 1, a: .8, shadow: false, still: true, fadeIn: true, glow: GREEN }] : [{ key: HERO_BACK, x: 640, y: 650, s: 1.02 }]) : [i ? { ...first, from: null } : first, i ? other : { ...other, from: { x: 1080 }, fadeIn: true }], lines: [say(l, name, k)] }));
+  // The main beats have their own pictures. A row adds to the plain one.
+  (BEATS[e.id] || []).forEach((r, i) => {
+    const b = beats[i]; if (!b) return; const { me, them, cast = [], ...rest } = r, base = b.cast, on = [];
+    const plain = { key: nar ? HERO_BACK : HERO, x: 420, y: 646 }; if (me !== null) on.push({ ...plain, ...(i || me?.from ? {} : { from: { x: 120 } }), ...me });
+    if (other && them !== null) on.push({ ...other, ...(i ? {} : { from: { x: 1080 }, fadeIn: true }), ...them });
+    void base; Object.assign(b, rest, { cast: [...cast, ...on] });
+  });
   if (e.objective) beats[beats.length - 1].lines.push(say(e.objective, 'OBJECTIVE'));
   for (const r of e.reward_summary || []) beats[beats.length - 1].lines.push(say(r, 'REWARD'));
   return make(e.title || '', region, beats);

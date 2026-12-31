@@ -106,6 +106,13 @@ def cell(im, cols, rows, i):
     return np.asarray(im.crop((round(c * w), round(r * h), round((c + 1) * w), round((r + 1) * h)))).copy()
 
 
+# What each class wears beyond its own clothes: `2` its armour set, `3` a legend,
+# `b` the other of its two bodies, `2m`/`3m` the same armour on that body where
+# the face shows.  Same poses, same cuts, one sheet per class, so
+# a player only ever downloads the class they play.
+SIX = {"analyst": "base", "berserker": "berserker", "archivist": "archivist", "warden": "warden", "artificer": "artificer", "seer": "seer"}
+MORE = {(c, t): f"{f}{t}" for c, f in SIX.items() for t in ("2", "3", "b", "2m", "3m")}
+wear = {c: [] for c in SIX}
 figs, poses = [], {}
 jobs = [("battle", 3, 2, list(BATTLE.items()), None)]
 jobs += [("walk", 4, 3, [(f"{f}/{i}", p) for f in ("down", "left", "up") for i, p in enumerate(WALK[f])], None)]
@@ -113,7 +120,7 @@ for sheet, cols, rows, items, _ in jobs:
     ims = {s: Image.open(SRC / f"{s}_{sheet}.png").convert("RGBA") for s in SUITS if (SRC / f"{s}_{sheet}.png").exists()}
     cellh = next(iter(ims.values())).height / rows
     for i, (name, p) in enumerate(items):
-        qs = {s: clean(cell(im, cols, rows, i)) for s, im in ims.items()}
+        qs = {s: clean(cell(im, cols, rows, i)) for s, im in ims.items() if isinstance(s, str)}
         h, w = next(iter(qs.values())).shape[:2]
         lab = masks(p, w, h)
         # The feet and the body's height come from the plain suit, so a taller
@@ -143,6 +150,24 @@ for sheet, cols, rows, items, _ in jobs:
                 b = box(a)
                 figs.append(((name, s, part), t.crop(b), b))
         poses[name] = m
+        pad = int(h * .12)
+        for (c, t), f in MORE.items():
+            src = SRC / f"{f}_{sheet}.png"
+            if not src.exists():
+                continue
+            if src not in ims:
+                ims[src] = Image.open(src).convert("RGBA")
+            q = clean(cell(ims[src], cols, rows, i))
+            wide = np.zeros((h + pad * 2, w + pad * 2, 4), np.uint8)
+            wide[pad:pad + h, pad:pad + w] = q[:h, :w]
+            for n, part in enumerate(PARTS):
+                p2 = wide.copy()
+                p2[pad:pad + h, pad:pad + w, 3] = np.where(lab == n, q[:h, :w, 3], 0)
+                p2 = shrink(p2[y0:y1 + pad * 2, x0:x1 + pad * 2], k)
+                a = np.asarray(p2)[..., 3] > 0
+                if a.any():
+                    b = box(a)
+                    wear[c].append(((name, t, part), p2.crop(b), (b[0] - round(pad * k), b[1] - round(pad * k))))
 
 # -- things carried -------------------------------------------------------
 THINGS = json.loads((SRC / "things.json").read_text()) if (SRC / "things.json").exists() else {}
@@ -170,6 +195,24 @@ for sheet, spec in THINGS.items():
         t = shrink(q, px / q.shape[0])
         figs.append(((name,), t, None))
         things[name] = {**spec.get("meta", {}).get(name, {}), **({"tall": spec["tall"][name]} if name in spec.get("tall", {}) else {})}
+
+for c, rows in wear.items():
+    if not rows:
+        continue
+    rows.sort(key=lambda f: -f[1].height)
+    W, x, y, tall, out, at = 2048, 1, 1, 0, {}, []
+    for (name, t, part), img, b in rows:
+        if x + img.width + 2 > W:
+            x, y, tall = 1, y + tall + 2, 0
+        at.append((x, y))
+        out.setdefault(name, {}).setdefault(t, {})[part] = [x, y, img.width, img.height, int(b[0]), int(b[1])]
+        x, tall = x + img.width + 2, max(tall, img.height)
+    im = Image.new("RGBA", (W, y + tall + 2))
+    for (_, img, _), p in zip(rows, at):
+        im.paste(img, p)
+    im.save(OUT / f"gear-{c}.webp", quality=92, alpha_quality=100, method=6)
+    (OUT / f"gear-{c}.json").write_text(json.dumps(out, separators=(",", ":"), sort_keys=True) + "\n")
+    print(c, sorted({k[0][1] for k in rows}), im.size, f"{(OUT / f'gear-{c}.webp').stat().st_size / 1e6:.2f} MB")
 
 figs.sort(key=lambda f: -f[1].height)
 W, x, y, row = 2048, 1, 1, 0

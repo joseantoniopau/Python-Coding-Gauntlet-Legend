@@ -100,10 +100,11 @@ def _rng(save_seed: int, region_id: str, index: int, label: str) -> random.Rando
 # SECTION 2 — WHAT THE RACK CARRIES
 # ==========================================================================
 
-# Eight slots: `items.SLOTS` minus the weapon, because the weapon ladder is
+# Eight slots: `items.SLOTS` minus the cloak, which is earned and never bought
+# (adventure.CLOAKS), and minus the weapon, because the weapon ladder is
 # forge.py's and the rack is not allowed a second one. Derived rather than
 # retyped, so a ninth armour slot appears here the day items.py grows one.
-RACK_SLOTS: tuple = tuple(s for s in items.SLOTS if s != "weapon")
+RACK_SLOTS: tuple = tuple(s for s in items.SLOTS if s not in ("weapon", "cloak"))
 
 # THE ALLOWLIST. The same discipline `captives.BOON_EFFECTS_ALLOWED` uses: a
 # rack item buys mitigation, bars and the two slow economies. It buys nothing
@@ -236,7 +237,7 @@ def _authored_surface() -> list:
     """
     out = []
     for it in items.CATALOGUE:
-        if it.rarity not in RACK_RARITIES or it.source == "upgrade":
+        if it.rarity not in RACK_RARITIES or it.source in ("upgrade", "class"):
             continue
         out.append((it.rarity, dict(it.effects)))
     kinds = ("PLATE", "MAIL", "WARDED", "CLOAK")

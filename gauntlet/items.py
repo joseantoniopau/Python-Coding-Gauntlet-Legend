@@ -85,7 +85,7 @@ BUILDS = {
 }
 
 SLOTS = ["weapon", "offhand", "head", "chest", "hands", "feet",
-         "ring1", "ring2", "trinket"]
+         "ring1", "ring2", "trinket", "cloak"]
 
 RARITIES = {
     "COMMON":    {"weight": 100, "colour": "#9b96b8", "mult": 1.0, "label": "Common"},
@@ -498,6 +498,26 @@ CATALOGUE: list = [
     _i(id="rusty_blade", name="Rusty Blade", slot="weapon", rarity="COMMON", icon="sword",
        effects={"xp_bonus": 0.03},
        flavour="O(n squared), and honest about it."),
+
+    # ---- cloaks: earned on the road, never sold (shop.RACK_SLOTS) ----
+    _i(id="travellers_cloak", name="Traveller's Cloak", slot="cloak", rarity="UNCOMMON",
+       icon="cloak", effects={"stamina_max": 2},
+       flavour="Patched by four different people. None of them asked for it back."),
+    _i(id="crimson_mantle", name="Crimson Mantle", slot="cloak", rarity="RARE",
+       icon="cloak", effects={"stamina_max": 3, "crit_bonus": 0.08},
+       flavour="Easy to see coming. That is the point of it."),
+    _i(id="leafwarden_cloak", name="Leafwarden's Cloak", slot="cloak", rarity="RARE",
+       icon="cloak", effects={"mana_max": 5, "loot_luck": 0.08},
+       flavour="It was a tree for longer than it has been a cloak, and it remembers."),
+    _i(id="starfall_cloak", name="Starfall Cloak", slot="cloak", rarity="EPIC",
+       icon="cloak", effects={"mana_max": 8, "retest_bonus": 0.15},
+       flavour="Every star on it is a thing somebody finally understood."),
+    _i(id="phoenix_mantle", name="Mantle of the Phoenix", slot="cloak", rarity="LEGENDARY",
+       icon="cloak", effects={"stamina_max": 6, "second_wind": 1},
+       flavour="It has burned down twice. It says the second time was on purpose."),
+    _i(id="runebound_shroud", name="Runebound Shroud", slot="cloak", rarity="LEGENDARY",
+       icon="cloak", effects={"mana_max": 10, "combo_shield": 1},
+       flavour="The hem is torn where somebody tried to read the last line."),
 
     # ---- hidden / secret ----
     _i(id="null_key", name="The Null Key", slot="trinket", rarity="MYTHIC", hidden=True,
@@ -1911,7 +1931,7 @@ def roll_drop(*, difficulty: str, rank: str, luck: float, is_boss: bool,
                   # them in the ordinary pool put a zone mechanic in a random
                   # chest: measured at 158 of 4,275 rolled items, 3.7%, which is
                   # the Lamp arriving before Josa Fell has said a word.
-                  and it.source != "quest"
+                  and it.source not in ("quest", "class")    # classes.set_piece_due hands those over
                   and (it.source != "boss" or is_boss)]
     if skill:
         themed = [it for it in candidates if it.skill == skill]

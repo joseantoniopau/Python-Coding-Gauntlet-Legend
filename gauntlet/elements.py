@@ -746,7 +746,7 @@ ARMOUR_KINDS: dict = {
         "shape": {"points": 1, "resist": {}, "bonus_health": 0, "bonus_focus": 2},
     },
     "CLOAK": {
-        "name": "Cloak", "points_cap": 0.0, "slots": ("chest", "head", "trinket"),
+        "name": "Cloak", "points_cap": 0.0, "slots": ("cloak", "chest", "head", "trinket"),
         "blurb": "No mitigation. A longer bar instead, which is the same thing "
                  "said more honestly.",
         "shape": {"points": 0, "resist": {}, "bonus_health": 6, "bonus_focus": 6},

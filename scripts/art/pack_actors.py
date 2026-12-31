@@ -49,13 +49,14 @@ G = {
     "folk2": (4, 2, "folk", "abel_sarrow greave iolanthe_brask corin_ashe wilmot_tace corr_vane hedda_ferrin varna_strand", 1.75, 168),
     "folk3": (4, 2, "folk", "thessaly_brun yoren_halt ivo_brannt pel kestrel vail merchant child", 1.75, 168),
     "folk4": (4, 3, "folk", "byte archivist ranger window_mage druid cartographer armorer oracle testsmith chronomancer scribe steward", 1.8, 168),
+    "kes1": (3, 1, "folk", "kestrel@a kestrel@h kestrel@d", 1.75, 168),
     "npc0": (4, 2, "npc", "0 1 2 3 4 5 6 7", 1.75, 120),
 }
 POSES = "ready cast strike guard hurt victory"
 FLOAT = {"emberwing": .16, "ashmoth": .2, "arcshrike": .18, "skullswarm": .12, "shade": .06, "dartwren": .25,
          "straywisp": .2, "vaultbat": .18, "cinder_phoenix": .1, "fenlight": .1, "wraith": .05, "nautilus": .3,
          "the_unnamed": .05, "octopus": .1, "crow": .3}
-FLIP = {"lashvine", "lashvine@a", "icemantis@a", "webstalker@a", "spinetoad@a", "stiltheron@a"}                       # painted facing the wrong way
+FLIP = {"lashvine", "lashvine@h", "lashvine@d", "lashvine@a", "icemantis@a", "webstalker@a", "spinetoad@a", "stiltheron@a"}                       # painted facing the wrong way
 GLOW = {"emberwing": .3, "cinderhound": .16, "slagworm": .2, "straywisp": .35, "fenlight": .3, "slagmother": .2,
         "cinder_phoenix": .3, "relighter": .15}
 TALL = {"pel": 1.25, "child": 1.2, "byte": 1.3, "wenna_ives": 1.68, "torv_bael": 1.62, "ferris_ames": 1.6, "yoren_halt": 1.65, "ivo_brannt": 1.72, "tuftling": 1.15, "fieldadder": 1.2, "dartwren": 1.0, "drillgrub": 1.35, "chiselmite": 1.2, "spinetoad": 1.4,
@@ -120,6 +121,16 @@ for sheet, spec in list(G.items()):
     if (SRC / f"{sheet}a.png").exists():
         G[sheet + "a"] = (*spec[:3], " ".join(n if n == "-" else n + "@a" for n in spec[3].split()), *spec[4:])
 
+# More poses in one sheet, stacked in blocks: hurt then defeated for what you
+# fight, walk then cheer then hurt for what walks with you. These are matched to
+# the resting figure by how much paint is in them, because lying down is short.
+for sheet, spec in list(G.items()):
+    more = "wch" if spec[2] in ("pet", "evo") else "hd"
+    if not sheet.endswith("a") and (SRC / f"{sheet}{more[0]}.png").exists():
+        names = " ".join(n if n == "-" else f"{n}@{m}" for m in more for n in spec[3].split())
+        G[sheet + more[0]] = (spec[0] * (2 if spec[2] == "boss" else 1), spec[1] * len(more) // (2 if spec[2] == "boss" else 1), spec[2], names, *spec[4:])
+AREA = {}
+
 for sheet, (cols, rows, kind, names, tall, px) in G.items():
     p = SRC / f"{sheet}.png"
     if not p.exists():
@@ -135,10 +146,14 @@ for sheet, (cols, rows, kind, names, tall, px) in G.items():
         base = name.split("@")[0]
         t = TALL.get(base, tall) if kind in ("mob", "pet", "folk") else tall
         k = SCALE.setdefault(f"{kind}/{base}", px / (b[3] - b[1]) * cell.height / 1000) * 1000 / cell.height
+        if name == base:
+            AREA[f"{kind}/{base}"] = a.sum() * k * k
+        elif sheet == "kes1" or name[-1] in "hdwc" and name[-2] == "@":
+            k = (AREA[f"{kind}/{base}"] / a.sum()) ** .5
         img = shrink(im, b, k)
         if name in FLIP:
             img = img.transpose(Image.FLIP_LEFT_RIGHT)
-        figs.append((f"{kind}/{name}", img, {"tall": t, "air": FLOAT.get(base, 0), "glow": GLOW.get(base, 0), "rel": round(img.height / px, 3) if name != base else 0}))
+        figs.append((f"{kind}/{name}", img, {"tall": t, "air": 0 if name.endswith("@d") else FLOAT.get(base, 0), "glow": GLOW.get(base, 0), "rel": round(img.height / px, 3) if name != base else 0}))
 
 for cls in CLASSES:
     for body in ("", "_b"):

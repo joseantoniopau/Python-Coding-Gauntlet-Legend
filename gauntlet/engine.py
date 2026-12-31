@@ -1477,7 +1477,8 @@ class Game:
             enc.skirmish = skirmish.begin(
                 problem, enc, region_element=self._region_element(problem),
                 affinities=elements.affinities_for(enc.region, difficulty=problem.difficulty, is_boss=boss),
-                boss=boss, phase=int(enc.boss_phase or 0), foe=enc.foe, me=int(self.state["player"]["level"]))
+                boss=boss, phase=int(enc.boss_phase or 0), foe=enc.foe, me=int(self.state["player"]["level"]),
+                cls=(self.state.get("class") or {}).get("class", ""))
             if boss and adventure.of(self.state)["duels"]["won"] >= 3:
                 enc.skirmish["ally"] = True
             if boss and adventure.of(self.state)["wound"] == enc.boss_id:
@@ -1545,7 +1546,7 @@ class Game:
         skirmish.charge(st, 12)
         rage, st["rage"] = st["rage"], 0
         statuses = self._load_statuses(enc.statuses)
-        hit = elements.resolve_damage(max(1, int(round(base * power * (1.5 if rage else 1.0)))), element or elements.NEUTRAL,
+        hit = elements.resolve_damage(max(1, int(round(base * power * (1.5 if rage else 1.0) * (0.75 if st.get("cls") == "warden" else 1.0)))), element or elements.NEUTRAL,
                                       self._player_defender(enc, statuses), attacker_statuses=self._load_statuses(st["foe"]),
                                       build_sealed=finalexam.sealed(enc, "BUILD"))
         player = self.state["player"]
@@ -1662,6 +1663,7 @@ class Game:
             back = skirmish.limit(st, skirmish.LIMITS.get((self.state.get("class") or {}).get("class", "").lower(), skirmish.LIMITS[""]), self._player_element(enc), ev, pet=pet_id)
             if back.get("error"):
                 return {**back, "skirmish": self.skirmish_view(problem, enc)}
+            self._skirmish_mend(enc, back, ev)
         elif action == "rift":
             rift = st.get("rift")
             if not rift:
@@ -2332,7 +2334,7 @@ class Game:
         if held is not None:
             look["_held"] = {"id": held.id, "rarity": held.rarity, "icon": held.icon}
         look["_worn"].update({slot: {"id": equipped[slot], "rarity": items.BY_ID[equipped[slot]].rarity, "icon": items.BY_ID[equipped[slot]].icon}
-                              for slot in ("trinket", "ring1", "ring2") if equipped.get(slot) in items.BY_ID})
+                              for slot in ("trinket", "ring1", "ring2", "cloak") if equipped.get(slot) in items.BY_ID})
         cls = (self.state.get("class") or {}).get("class", "")
         if cls:
             look["sprite"] = cls
@@ -3161,7 +3163,9 @@ class Game:
 
     # -- classes -----------------------------------------------------------
     def class_selection(self) -> dict:
-        return {"selection": classes.selection_screen(),
+        return {"body": classes.body_of(self.state), "selection": [{**row, "fight": dict(zip(("name", "text", "limit_text"), skirmish.CRAFTS[row["id"]]), limit=skirmish.LIMITS[row["id"]]),
+                               "starter_icon": items.BY_ID[row["starter_weapon"]].icon if items.BY_ID[row["starter_weapon"]].slot == "weapon" else ""}
+                              for row in classes.selection_screen()],
                 "chosen": (self.state.get("class") or {}).get("class", "")}
 
     def choose_class(self, class_id: str, body: str = "") -> dict:
@@ -5487,7 +5491,14 @@ class Game:
     def _enemy_for(self, problem: Problem, exposed: list | None = None) -> dict:
         """An enemy is a reading of the problem: its weaknesses are the edge cases
         it hides, its resistances are the ceilings it enforces."""
-        boss = next((b for b in world.BOSSES if b["problem_id"] == problem.id), None)
+        # WHO IS STANDING THERE is the fight's business, not the question's. A boss
+        # asks up to six different questions and is the same boss for all of them;
+        # and its first question, met on the road, is not a boss at all.
+        enc = self.encounter
+        if enc and enc.problem_id == problem.id and enc.mode == config.MODE_ADVENTURE:
+            boss = world.BOSS_BY_ID.get(enc.boss_id or "")
+        else:
+            boss = next((b for b in world.BOSSES if b["problem_id"] == problem.id), None)
         enemy = tactics.derive_enemy(
             problem,
             name=boss["name"] if boss else self._enemy_name(problem),
@@ -6694,6 +6705,20 @@ class Game:
             if drop:
                 self._take_drop(drop)
 
+        # -- your own armour
+        # One piece of the class set for each of the first five bosses, and now
+        # and then from an elite. Never in a measured run.
+        set_piece = None
+        if solved and enc.mode == config.MODE_ADVENTURE and not self._run_is_open():
+            mine = (self.state.get("class") or {}).get("class", "")
+            due = classes.set_piece_due(mine, self.state["inventory"], len(self.state["cleared_bosses"]),
+                                        bonus=(enc.foe or {}).get("rank") == "elite" and self._rng.random() < 0.3)
+            if due:
+                set_piece = {"kind": "item", **items.BY_ID[due].to_dict()}
+                self._take_drop(set_piece)
+                owned = [p for p in classes.SET_PIECES[mine] if p in self.state["inventory"]]
+                set_piece.update(set=items.SETS[items.BY_ID[due].set_id]["name"], have=len(owned), of=len(classes.SET_PIECES[mine]))
+
         # -- potions
         # The same loot path, the same knobs, one more roll. Gear and potions
         # are INDEPENDENT and a fight may pay both: gear is the reward loop and
@@ -6847,6 +6872,7 @@ class Game:
                        "analysis": reply.analysis, "next_steps": reply.next_steps,
                        "reveal_solution": reply.reveal_solution}),
             "armor_event": armor_event,
+            "set_piece": set_piece,
             "weapon_event": weapon_event,
             "companion_event": companion_event,
             "achievements": new_achievements,

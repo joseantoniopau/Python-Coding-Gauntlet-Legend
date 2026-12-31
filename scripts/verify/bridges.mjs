@@ -9,7 +9,7 @@ for (const r of regions) {
   if (!O.buildGrid || !O.placeMarkers) break; const grid = O.buildGrid(r), a = { markers: O.placeMarkers(r, grid, 2) }; gap.call(a, r, grid); const m = a.markers.find(q => q.kind === 'bridge'); if (!m) continue; out++;
   if (tiles.isSolid(grid[m.y][m.x])) fail.push(`${r.id}: nobody can stand there`);
   const g2 = O.buildGrid(r), b = { markers: O.placeMarkers(r, g2, 2), mended: new Set([r.id]) }; gap.call(b, r, g2);
-  for (let i = 1; i <= m.run; i++) if (g2[m.y][m.x + i] !== C.BRIDGE || tiles.isSolid(g2[m.y][m.x + i])) fail.push(`${r.id}: mended and still wet`);
+  for (let i = 1; i <= m.run; i++) if (![C.BRIDGE, C.PATH].includes(g2[m.y][m.x + i]) || tiles.isSolid(g2[m.y][m.x + i])) fail.push(`${r.id}: mended and still shut`);
   if (b.markers.some(q => q.kind === 'bridge')) fail.push(`${r.id}: mended and still broken`);
 }
-if (out < 4) fail.push(`only ${out} regions have one`); if (fail.length) { console.error('FAIL\n ' + fail.join('\n ')); process.exit(1); } console.log(`bridges: ${out} of ${regions.length} regions have one, all sound`);
+if (out < 15) fail.push(`only ${out} regions have one`); if (fail.length) { console.error('FAIL\n ' + fail.join('\n ')); process.exit(1); } console.log(`ways: ${out} of ${regions.length} regions have one, all sound`);
