@@ -155,7 +155,8 @@ def _child_python() -> str:
 
 def _child_launch(scratch, harness_path, payload_path, result_path):
     """Shared interpreter flags, seatbelt and scrubbed environment for every mode."""
-    argv = [_child_python(), "-I", "-S", "-B", str(harness_path),
+    # -I ignores PYTHONIOENCODING, and Windows would otherwise use a legacy page.
+    argv = [_child_python(), "-I", "-S", "-B", "-X", "utf8", str(harness_path),
             str(payload_path), str(result_path)]
     hardened = False
     if SANDBOX_EXEC and sys.platform == "darwin":
@@ -272,13 +273,13 @@ def run_tests(
             "entry": entry,
             "tests": tests,
             "timeout_ms": timeout_ms,
-        }))
+        }), encoding="utf-8")
 
         argv, env, hardened = _child_launch(scratch, harness_path, payload_path, result_path)
 
         try:
             proc = subprocess.run(
-                argv, capture_output=True, text=True, timeout=wall_seconds,
+                argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=wall_seconds,
                 cwd=str(scratch), env=env, preexec_fn=_preexec(cpu_seconds, memory_mb),
                 check=False,
                 **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -317,7 +318,7 @@ def run_tests(
                 error={"type": "ExecutionAborted", "message": detail},
             )
 
-        raw = json.loads(result_path.read_text())
+        raw = json.loads(result_path.read_text(encoding="utf-8"))
 
     tests_out = [
         TestResult(
@@ -376,13 +377,13 @@ def run_project(
             "project_dir": str(project),
             "test_files": list(test_files),
             "timeout_ms": timeout_ms,
-        }))
+        }), encoding="utf-8")
 
         argv, env, hardened = _child_launch(scratch, harness_path, payload_path, result_path)
 
         try:
             proc = subprocess.run(
-                argv, capture_output=True, text=True, timeout=wall_seconds,
+                argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=wall_seconds,
                 cwd=str(project), env=env,
                 preexec_fn=_preexec(cpu_seconds, memory_mb), check=False,
                 **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -415,7 +416,7 @@ def run_project(
                 wall_ms=wall_ms, hardened=hardened,
                 error={"type": "ExecutionAborted",
                        "message": stderr or "the interpreter exited early"})
-        raw = json.loads(result_path.read_text())
+        raw = json.loads(result_path.read_text(encoding="utf-8"))
 
     tests_out = [
         TestResult(index=i, name=t.get("name", "test %d" % i), hidden=False,

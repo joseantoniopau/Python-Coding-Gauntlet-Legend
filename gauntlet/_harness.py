@@ -707,7 +707,7 @@ def trace_program(payload):
 
 def main():
     payload_path, result_path = sys.argv[1], sys.argv[2]
-    with open(payload_path) as fh:
+    with open(payload_path, encoding="utf-8") as fh:
         payload = json.load(fh)
 
     # A project is several files that import each other. The child runs with -I,
@@ -802,7 +802,7 @@ def main():
 
 
 def _emit(path, outcome):
-    with open(path, "w") as fh:
+    with open(path, "w", encoding="utf-8") as fh:
         json.dump(outcome, fh)
     sys.stdout.flush()
     sys.stderr.flush()

@@ -7,6 +7,7 @@ import http.server
 import json
 import mimetypes
 import os
+import posixpath
 import secrets
 import socket
 import socketserver
@@ -77,6 +78,16 @@ def _incant_answers(move_id: str, body: dict):
     if isinstance(line, str) and line.strip():
         return line.strip()
     return {}
+
+
+# Said here rather than asked of the machine. On Windows `mimetypes` reads the
+# registry, where some other program may have filed .js under text/plain, and a
+# browser refuses to run a module that arrives as that.
+TYPES = {
+    ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
+    ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+    ".ttf": "font/ttf", ".woff2": "font/woff2", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".mp4": "video/mp4",
+}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -326,13 +337,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # -- static ------------------------------------------------------------
     def _static(self, path: str):
         if path in ("/", "/index.html"):
-            html = (config.WEB_ROOT / "index.html").read_text()
+            html = (config.WEB_ROOT / "index.html").read_text(encoding="utf-8")
             # a distinctive placeholder: the obvious name collides with the
             # `window.__GAUNTLET_TOKEN__` identifier on the same line
             html = html.replace("%%GAUNTLET_SESSION_TOKEN%%", TOKEN)
             return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
 
-        clean = os.path.normpath(path).lstrip("/")
+        # A URL path has forward slashes on every system, and os.path does not.
+        clean = posixpath.normpath(path).lstrip("/")
         target = (config.WEB_ROOT / clean).resolve()
         try:
             target.relative_to(config.WEB_ROOT.resolve())
@@ -340,7 +352,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(403, b"forbidden", "text/plain")
         if not target.is_file():
             return self._send(404, b"not found", "text/plain")
-        ctype, _ = mimetypes.guess_type(str(target))
+        ctype = TYPES.get(target.suffix.lower()) or mimetypes.guess_type(str(target))[0]
         ctype = ctype or "application/octet-stream"
         if ctype.startswith(("audio/", "video/")):
             return self._send_range(target, ctype)

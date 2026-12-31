@@ -882,13 +882,13 @@ def transfer_pool(corpus: list, seen_problem_ids) -> list:
 def write(problems: list, path: Path | None = None) -> Path:
     path = path or config.corpus_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps([p.to_dict() for p in problems], indent=1))
+    path.write_text(json.dumps([p.to_dict() for p in problems], indent=1), encoding="utf-8")
     return path
 
 
 def load(path: Path | None = None) -> list:
     path = path or config.corpus_path()
-    raw = json.loads(path.read_text())
+    raw = json.loads(path.read_text(encoding="utf-8"))
     return [Problem(**entry) for entry in raw]
 
 
@@ -934,7 +934,7 @@ def ensure(path: Path | None = None, *, rebuild: bool = False) -> list:
     stale = True
     if path.exists() and stamp.exists():
         try:
-            stale = stamp.read_text().strip() != current
+            stale = stamp.read_text(encoding="utf-8").strip() != current
         except OSError:
             stale = True
 
@@ -944,6 +944,6 @@ def ensure(path: Path | None = None, *, rebuild: bool = False) -> list:
         report = validate(problems)
         write(report.accepted, path)
         stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(current)
+        stamp.write_text(current, encoding="utf-8")
         return report.accepted
     return load(path)

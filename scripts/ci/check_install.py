@@ -61,7 +61,9 @@ def main():
         for asset in ("/js/skirmishui.js", "/art/hd/actors.webp", "/art/icon/icon-32.png"):
             assert urllib.request.urlopen(base + asset, timeout=30).status == 200, asset
     except Exception:
-        print("---- log ----\n" + text)
+        time.sleep(1)
+        path = log or Path("game.log")
+        print("---- log ----\n" + (path.read_text(errors="replace") if path.exists() else "none"))
         raise
     finally:
         game.terminate()
@@ -71,8 +73,11 @@ def main():
     probe = ("import json;from gauntlet import corpus,sandbox;"
              "p=next(p for p in corpus.ensure() if p.id=='ob-double-each');"
              "r=sandbox.run_tests(p.canonical_solution,p.entry,p.all_tests);"
+             "from gauntlet.engine import Game;g=Game();g.state['diagnostic_done']=True;g.start_encounter('ob-double-each');"
+             "b=g.skirmish_act('strike','out = []','type');assert b['ok'],b;"
+             "w=g.submit(p.canonical_solution);assert w['solved'],w;"
              "open('probe.json','w').write(json.dumps([r.all_passed,r.phase,str(r.error)[:300]]))")
-    env = {**os.environ, "PYTHONPATH": str(app)}
+    env = {**os.environ, "PYTHONPATH": str(app), "GAUNTLET_DATA_DIR": str(Path("probe-data").resolve())}
     subprocess.run([python, "-c", probe], check=True, env=env, timeout=300)
     result = json.loads(Path("probe.json").read_text())
     assert result[0], result
