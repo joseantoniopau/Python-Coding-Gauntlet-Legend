@@ -20,7 +20,7 @@ jobs:
       GAUNTLET_NO_LAUNCH: "1"
       GAUNTLET_NO_WINDOW: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install (macOS, Linux)
         if: runner.os != 'Windows'
         run: |
@@ -49,7 +49,7 @@ jobs:
       GAUNTLET_NO_LAUNCH: "1"
       GAUNTLET_NO_WINDOW: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with: { sparse-checkout: scripts/ci }
       - name: Mac
         if: runner.os == 'macOS'
