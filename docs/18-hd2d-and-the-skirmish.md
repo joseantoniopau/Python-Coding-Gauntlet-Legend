@@ -39,8 +39,12 @@
 ## Art
 
 The HD figures, scenes, gear and objects were generated with Higgsfield for this
-game, then cut and packed by the scripts above. Region apexes, elites, the other
-hero classes and the second body still use the earlier pixel art or the shared
-HD hero.
+game, then cut and packed by the scripts above. Every monster, elite and
+region hunter has a painting. The other hero classes and the second body share
+the HD hero.
+
+The creature on an encounter marker is the one that is fought:
+`monsterart.markerCreature` answers for both the map and the fight, and
+`tests/test_map_creatures.py` holds them to it.
 
 The app icon is built from `art/icon/cobra.png` by `scripts/art/pack_icon.py`.

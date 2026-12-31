@@ -2320,9 +2320,7 @@ export class Overworld {
          * || keeps the old behaviour as the fallback, and monsterSize /
          * monsterShadow below already read the box off the resolved key, so a
          * 32px body places and shadows itself. */
-        const key = m.kind === 'elite'
-          ? (monsterart.eliteKeyFor(regionId) || monsterart.pickFor(regionId, sprites.hash(m.id)))
-          : monsterart.pickFor(regionId, sprites.hash(m.id));
+        const key = monsterart.markerCreature(regionId, m);
         const pose = monsterart.monsterFrameAt(key, t * 1000, 'idle',
                                                m.x + m.y, { region: regionId });
         const img = monsterart.monsterFrame(key, pose.frame, {
@@ -2333,7 +2331,7 @@ export class Overworld {
         const sh = monsterart.monsterShadow(key, { region: regionId });
         const ox = (T - size) / 2;
         out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
-          hd: { key: 'mob/' + key, seed: sprites.hash(m.id) % 97, flip: (m.face || 0) > 0, x: (m.px === undefined ? m.x * T : m.px) + 8, y: (m.py === undefined ? m.y * T : m.py) + T, w: size + 6, h: size + 8, drop: 2 }, draw: (ctx) => {
+          hd: { key: 'mob/' + key, seed: sprites.hash(m.id) % 97, flip: (m.face || 0) > 0, x: (m.px === undefined ? m.x * T : m.px) + 8, y: (m.py === undefined ? m.y * T : m.py) + T, w: size + 6, h: size + 8, drop: 2, glow: m.kind === 'elite' ? 0.34 : 0.28 }, draw: (ctx) => {
           sprites.drawGroundShadow(ctx, m.x * T + T / 2, m.y * T + T - 1,
                                    sh.rx, sh.ry, sh.alpha);
           if (img) {

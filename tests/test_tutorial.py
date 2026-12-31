@@ -1087,10 +1087,10 @@ class TheNumbersAreTheCodesNumbers(unittest.TestCase):
         js = client["main.js"]
         where = js.index("go('town')")
         self.assertIn("btnTown.onclick", js[where - 60:where])
-        # and the global key handler binds four keys, none of them that one
-        handler = js.split("window.addEventListener('keydown'")[-1][:1400]
+        # and the global key handler binds five keys, none of them that one
+        handler = js.split("window.addEventListener('keydown'")[-1].split("\n});")[0]
         self.assertEqual(set(re.findall(r"e\.key === '([^']+)'", handler)),
-                         {"n", "f", "Escape", " "})
+                         {"n", "f", "Escape", " ", "Enter"})
         said = self.text("the_square_panel")
         self.assertIn("THE TOWN SQUARE is a button", said)
         self.assertNotIn("One key", said)

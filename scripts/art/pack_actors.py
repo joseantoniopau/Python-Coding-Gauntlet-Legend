@@ -25,12 +25,11 @@ G = {
     "mob2": (3, 2, "mob", "gravelape drillgrub chiselmite plinthguard stormram arcshrike", 1.8, 128),
     "mob3": (3, 2, "mob", "coilworm rodwalker bonepike gravehound shade skullswarm", 1.85, 128),
     "mob4": (3, 2, "mob", "tuftling fieldadder leafmonkey dartwren gildscarab tilewight", 1.6, 128),
-    "mob5": (2, 2, "mob", "sandjackal sanddervish strayling straywisp", 1.7, 128),
+    "mob6": (3, 2, "mob", "bonecrown sandjackal sanddervish - - strayling", 1.7, 160),
     "big0": (3, 2, "mob", "margin_walker lattice_stag bough_stalker cinder_phoenix fourth_orientation unreturning", 3.1, 200),
     "big1": (3, 2, "mob", "sporecrown thresher slagmother sand_champion storm_ordinal zeroth_weight", 3.1, 200),
     "big2": (3, 2, "mob", "fenlight rimewarden relighter the_doubling the_unnamed thunderhorn", 3.0, 200),
     "big3": (3, 2, "mob", "vaultbat mirelord hoarcolossus kilnwalker memoriam spirewyrm", 2.6, 200),
-    "big4": (2, 2, "mob", "bonecrown strayapex mimic sentinel", 2.7, 200),
     "boss0": (2, 2, "boss", "lich dragon knight titan", 4.3, 288),
     "boss1": (2, 2, "boss", "colossus hydra wraith behemoth", 4.3, 288),
     "boss2": (2, 2, "boss", "golem ent necromancer automaton", 4.3, 288),
@@ -54,7 +53,8 @@ GLOW = {"emberwing": .3, "cinderhound": .16, "slagworm": .2, "straywisp": .35, "
         "cinder_phoenix": .3, "relighter": .15}
 TALL = {"pel": 1.25, "child": 1.2, "byte": 1.3, "wenna_ives": 1.68, "torv_bael": 1.62, "ferris_ames": 1.6, "yoren_halt": 1.65, "ivo_brannt": 1.72, "tuftling": 1.15, "fieldadder": 1.2, "dartwren": 1.0, "drillgrub": 1.35, "chiselmite": 1.2, "spinetoad": 1.4,
         "gildscarab": 1.4, "llama": 1.45, "snake": .8, "axolotl": .75, "tortoise": .8, "crow": .8, "stiltheron": 2.2,
-        "cinderhound": 1.5, "rimewolf": 1.55, "gravehound": 1.5, "sandjackal": 1.45}
+        "cinderhound": 1.5, "rimewolf": 1.55, "gravehound": 1.5, "sandjackal": 1.45, "sanddervish": 1.8,
+        "bonecrown": 2.7, "mirelord": 2.0, "the_doubling": 3.2, "vaultbat": 2.4}
 # Sheets whose profile row came out facing right. Every profile is stored facing
 # LEFT, the way the cast faces in a fight; the game mirrors it for the other way.
 RIGHT = set((SRC / "right.txt").read_text().split()) if (SRC / "right.txt").exists() else set()
@@ -111,6 +111,8 @@ for sheet, (cols, rows, kind, names, tall, px) in G.items():
     if not p.exists():
         continue
     for name, cell in zip(names.split(), cells(p, cols, rows)):
+        if name == "-":
+            continue
         im, a = clean(cell)
         if a.sum() < 400:
             print("empty", sheet, name)

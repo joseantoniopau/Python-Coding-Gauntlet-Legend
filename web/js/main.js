@@ -1356,8 +1356,10 @@ function onNodeEnter(marker) {
   if (marker.kind === 'npc') { mentorTalk(); return; }
   if (marker.kind === 'boss') return showBossList(currentRegion().id);
   if (marker.kind === 'exit') return showTravel();
-  if (marker.kind === 'elite') return startNext({ elite: true });
-  return startNext({ region: currentRegion().id });
+  // What is standing there is what you fight.
+  const creature = monsterart.markerCreature(currentRegion().id, marker);
+  if (marker.kind === 'elite') return startNext({ elite: true, creature });
+  return startNext({ region: currentRegion().id, creature });
 }
 
 /* Chests hold a page of the codex and never anything else. They used to promise
@@ -1480,7 +1482,7 @@ async function startNext(opts = {}) {
         region: opts.region, mode: 'adventure', kind: opts.kind,
       });
     if(payload.error)throw new Error(payload.message || payload.error);
-    enterBattle(payload);
+    enterBattle(payload, { creature: opts.creature });
   } catch (e) { toast('THE WORLD RESISTS', e.message, 'red'); }
 }
 
@@ -1495,7 +1497,29 @@ async function startProblem(id, mode = 'adventure') {
   } catch (e) { toast('CANNOT ENTER', e.message, 'red'); }
 }
 
-function enterBattle(payload) {
+/* THE BODY OF THE ENEMY. The server's enemy is a reading of the problem, and its
+ * `sprite` is a role no animal answers to, so every early fight used to fall
+ * back to the same one. The body is the creature that was standing on the map;
+ * a fight that did not start on the map takes one of the region's own animals,
+ * always the same one for the same problem. It is remembered for a resume. */
+const CREATURE_KEY = 'gauntlet-creature';
+function chooseCreature(payload, asked) {
+  const e = payload.enemy, id = `${(payload.problem || {}).id}@${(payload.encounter || {}).started_at}`; G.creature = ''; G.metOnMap = !!asked;
+  if (!e || e.boss || payload.boss) return;
+  let kept = null; try { kept = JSON.parse(localStorage.getItem(CREATURE_KEY) || 'null'); } catch (err) { /* storage is off */ }
+  G.creature = asked || (kept && kept.id === id && monsterart.MONSTERS[kept.key] ? kept.key : '')
+    || monsterart.pickFor((payload.encounter && payload.encounter.region) || (payload.region || {}).id || currentRegion().id, sprites.hash(String((payload.problem || {}).id)));
+  try { localStorage.setItem(CREATURE_KEY, JSON.stringify({ id, key: G.creature })); } catch (err) { /* storage is off */ }
+  embody(e);
+}
+function embody(e) {
+  if (!e || !G.creature || e.boss || e.embodied) return e;
+  const named = /^(Lesser|Elder|Feral|Gilded|Hollow|Shrouded|Ancient|Restless) /.exec(e.name || '');
+  e.embodied = true; e.sprite = G.creature; e.name = `${named ? named[0] : ''}${monsterart.creatureName(G.creature)}`; return e;
+}
+
+function enterBattle(payload, { creature = '' } = {}) {
+  chooseCreature(payload, creature);
   // A fight started from inside a building — a hunt board, a sage's rung — is
   // still leaving the building. One record of where the player is, one place
   // that clears it.
@@ -1814,8 +1838,9 @@ function setEnemyScene(payload) {
   if (last) enemy = Object.assign({ ...enemy }, { name: last.who.name, sprite: last.who.sprite, boss: true, colour: last.colour || enemy.colour, art_phase: Math.min(5, Math.floor((payload.interview.index || 0) / Math.max(1, payload.interview.total) * 6)) });
   else if (!payload.interview) G.lastRoom = null;
   fx.setScene({
-    region: last ? 'void' : (payload.region || {}).palette || 'spring',
-    regionId: last ? last.who.region : (payload.region || {}).id || (payload.encounter || {}).region || currentRegion().id,
+    // A fight that began on the map is fought where it began.
+    region: last ? 'void' : (G.metOnMap ? currentRegion() : payload.region || {}).palette || 'spring',
+    regionId: last ? last.who.region : (G.metOnMap && currentRegion().id) || (payload.region || {}).id || (payload.encounter || {}).region || currentRegion().id,
     enemy,
     pattern: payload.problem.pattern,
     heroLook: G.state && G.state.hero,
@@ -2967,7 +2992,7 @@ function hudFromResult(result) {
     statuses: result.statuses || [],
     enemy_statuses: result.enemy_statuses || [],
     enemy_vitals: result.enemy_vitals || {},
-    enemy_name: (result.enemy || {}).name || (G.hud || {}).enemy_name || '',
+    enemy_name: (embody(result.enemy) || {}).name || (G.hud || {}).enemy_name || '',
     element: {
       player: elt.player || '',
       enemy: elt.enemy || '',

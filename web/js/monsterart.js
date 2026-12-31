@@ -3406,6 +3406,17 @@ export function pickFor(region, seed) {
   return roster[n % roster.length];
 }
 
+/** The creature standing on an encounter marker. The map draws it and the fight
+ *  fields it, so both ask here and neither can disagree with the other. */
+export function markerCreature(region, marker) {
+  if (!marker) return '';
+  let n = 0x811c9dc5; for (const c of String(marker.id)) { n ^= c.charCodeAt(0); n = Math.imul(n, 0x01000193) >>> 0; }
+  return (marker.kind === 'elite' && eliteKeyFor(region)) || pickFor(region, n);
+}
+/** What to call it. An apex has a name of its own; an animal is what it is. */
+const SPOKEN = { fieldadder: 'Field Adder', stormram: 'Storm Ram', webstalker: 'Web Stalker', lashvine: 'Lash Vine', spinetoad: 'Spine Toad', gravelape: 'Gravel Ape', drillgrub: 'Drill Grub', chiselmite: 'Chisel Mite', stiltheron: 'Stilt Heron', rimewolf: 'Rime Wolf', snowshrike: 'Snow Shrike', frostcairn: 'Frost Cairn', plinthguard: 'Plinth Guard', leafmonkey: 'Leaf Monkey', gildscarab: 'Gild Scarab', tilewight: 'Tile Wight', icemantis: 'Ice Mantis', sandjackal: 'Sand Jackal', sanddervish: 'Sand Dervish', skullswarm: 'Skull Swarm', vaultbat: 'Vault Bat', hoarcolossus: 'Hoar Colossus', kilnwalker: 'Kiln Walker', spirewyrm: 'Spire Wyrm' };
+export const creatureName = (key) => own(APEX_NAMES, key) || own(SPOKEN, key) || String(key || '').replace(/_/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
+
 /* ------------------------------------------------------------- grid surgery
  *
  * The ops a gait is written in. They take and return arrays of strings of
