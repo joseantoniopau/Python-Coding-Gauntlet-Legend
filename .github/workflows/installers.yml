@@ -1,0 +1,37 @@
+name: Installers
+# The installers run on real machines here, end to end: install, look for the
+# desktop icon, start the game from what was installed, and solve one problem.
+on:
+  push:
+    paths: ["docs/install.*", "scripts/build_app.sh", "scripts/ci/**", "gauntlet/launcher.py", "gauntlet/sandbox.py", ".github/workflows/installers.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      GAUNTLET_SOURCE: ${{ github.workspace }}
+      GAUNTLET_NO_LAUNCH: "1"
+      GAUNTLET_NO_WINDOW: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p "$HOME/Desktop"
+          bash docs/install.sh
+          bash docs/install.sh   # and again: updating must work too
+      - name: Install (Windows PowerShell 5.1, as players have it)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-Content docs\install.ps1 -Raw | Invoke-Expression
+      - name: The desktop icon starts a working game
+        run: python scripts/ci/check_install.py
+        shell: bash

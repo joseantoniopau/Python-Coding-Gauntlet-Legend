@@ -31,6 +31,7 @@ from . import transfer as transfermod
 # isolation, proved itself against real numbers and wrote down a contract; none
 # of them imports this file and none of them writes progression. Everything
 # below is that contract being honoured at the call sites the contracts name.
+from . import counterspell, skirmish
 from . import antagonist, arts, banter, captives, economy, finale, hunters, movesets
 # THE THREE THAT WERE BUILT AND NEVER PLUGGED IN. Each one was green in its own
 # test file and unreachable from the running game — tests/test_art_is_wired.py's
@@ -302,6 +303,9 @@ class Encounter:
     practice_kind: str = ""
     practice_task_id: str = ""
     draft: dict = field(default_factory=dict)
+    # The turn-by-turn fight over this problem's own solution. Holds the answer,
+    # so it is saved and never shipped: `skirmish.view` is what a client sees.
+    skirmish: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -1431,6 +1435,259 @@ class Game:
             return rung.element
         return items.strike_element(equipped, fallback=companion)
 
+    # -- the skirmish: one line, one turn ----------------------------------
+    #
+    # gauntlet/skirmish.py owns what a turn is. This is the half that touches
+    # the player's bars, the kit, the companion and the save.
+    INK = "ink"
+
+    def _resonance(self, element: str) -> int:
+        """Pieces worn that share an element. The kit had elements and nothing
+        ever asked whether they agreed with each other."""
+        if element not in elements.ELEMENTS:
+            return 0
+        worn = 0
+        for item_id in (self.state["equipped"] or {}).values():
+            item = _item(item_id, save_seed=self._save_seed())
+            worn += bool(item is not None and getattr(item, "element", "") == element)
+        return min(3, worn)
+
+    def _spell_cost(self, spell: dict) -> int:
+        return max(1, int(spell["cost"]) - self._resonance(spell["element"]))
+
+    def _skirmish_state(self, problem, enc: Encounter) -> dict:
+        if not skirmish.available(problem, enc):
+            return {}
+        if (enc.skirmish or {}).get("problem") != problem.id:
+            boss = bool(enc.boss_id)
+            enc.skirmish = skirmish.begin(
+                problem, enc, region_element=self._region_element(problem),
+                affinities=elements.affinities_for(enc.region, difficulty=problem.difficulty, is_boss=boss),
+                boss=boss, phase=int(enc.boss_phase or 0))
+            self._write_encounter(enc)
+        return enc.skirmish
+
+    def _skirmish_pet(self, enc: Encounter) -> tuple:
+        active = self.state["pets"].get("active") or []
+        if not active or finalexam.sealed(enc, "PET") or active[0] not in skirmish.PET_SKILLS:
+            return "", "", 0
+        if pets.is_down(self.state, active[0]):
+            return "", "", 0
+        pet = pets.BY_ID.get(active[0])
+        bond = int((self.state["pets"].get("bond") or {}).get(active[0], 0) or 0)
+        return (active[0], elements.pet_element(getattr(pet, "species", ""), active[0]),
+                pets.bond_rank(bond).index)
+
+    def skirmish_view(self, problem=None, enc: Encounter | None = None) -> dict:
+        enc = enc or self.encounter
+        problem = problem or (self.by_id.get(enc.problem_id) if enc else None)
+        st = self._skirmish_state(problem, enc) if enc and problem else {}
+        if not st:
+            return {}
+        player = self.state["player"]
+        out = skirmish.view(problem, st)
+        weapon = self._player_element(enc)
+        mult, kind, _ = elements.matchup_multi(weapon, tuple(st["elements"]))
+        pet_id, pet_element, rank = self._skirmish_pet(enc)
+        out["weapon"] = {"element": weapon, "multiplier": round(mult, 2), "label": elements.MATCHUP_LABEL.get(kind, ""),
+                         "resonance": self._resonance(weapon)}
+        out["best"] = [e for e in dict.fromkeys(elements.OPPOSED.get(a, "") for a in st["elements"]) if e]
+        out["spells"] = [{"id": key, "name": sp["name"], "element": sp["element"], "cost": self._spell_cost(sp), "text": sp["text"],
+                          "known": player["level"] >= sp["level"], "level": sp["level"],
+                          "ready": player["level"] >= sp["level"] and not st["spell_used"] and player["mana"] >= self._spell_cost(sp),
+                          "answers": bool(st.get("intent") and (st["intent"]["id"] in sp["counter"] or key == "breakpoint"))}
+                         for key, sp in skirmish.SPELLS.items()]
+        if pet_id:
+            sk = skirmish.PET_SKILLS[pet_id]
+            out["companion"] = {"id": pet_id, "animal": getattr(pets.BY_ID[pet_id], "animal", "") or pet_id, "name": pets.BY_ID[pet_id].name, "skill": sk["name"], "text": sk["text"], "element": pet_element,
+                                "charge": st["pet"], "full": skirmish.PET_FULL, "ready": st["pet"] >= skirmish.PET_FULL}
+        out["you"] = {"stamina": player["stamina"], "stamina_max": player["stamina_max"], "focus": player["mana"], "focus_max": player["mana_max"],
+                      "statuses": enc.statuses}
+        out["ink"] = skirmish.ink_view(self.state.get(self.INK) or {})
+        out["rates"] = {"type": skirmish.TYPE_RATE.get(problem.difficulty, 0.5), "raw": skirmish.RAW_RATE.get(problem.difficulty, 0.75)}
+        out["timed"] = bool(self.state["settings"].get("spell_timer", True))
+        return out
+
+    def _skirmish_blow(self, enc: Encounter, st: dict, ev: list, *, power: float, element: str = "", inflicts: str = "", name: str = "") -> None:
+        """The enemy lands something. Same damage function as every other blow in
+        the game, so what the player is WEARING is what stops it.
+
+        It hurts and it does not finish: a skirmish leaves at least one stamina,
+        because the only thing allowed to end a run is a graded submission.
+        """
+        if st["ward"]:
+            st["ward"] -= 1
+            ev.append({"t": "warded", "name": name, "text": f"The ward takes {name or 'it'}."})
+            return
+        band = st["band"]
+        base = (1 if band in ("GUIDED", "TUTORIAL") else 3 if band == "EASY" else 4) + (2 if enc.boss_id else 0)
+        rage, st["rage"] = st["rage"], 0
+        statuses = self._load_statuses(enc.statuses)
+        hit = elements.resolve_damage(max(1, int(round(base * power * (1.5 if rage else 1.0)))), element or elements.NEUTRAL,
+                                      self._player_defender(enc, statuses), attacker_statuses=self._load_statuses(st["foe"]),
+                                      build_sealed=finalexam.sealed(enc, "BUILD"))
+        player = self.state["player"]
+        before = int(player["stamina"])
+        player["stamina"] = max(1, before - hit.damage)
+        ev.append({"t": "hurt", "name": name, "damage": before - player["stamina"], "element": element, "kind": hit.kind,
+                   "resisted": round(hit.resisted, 2), "absorbed": hit.armour_absorbed, "text": hit.line})
+        if inflicts and band not in ("GUIDED", "TUTORIAL") and elements.marks(hit.kind):
+            landed = elements.inflict(statuses, inflicts)
+            if landed.get("applied"):
+                ev.append({"t": "you_status", "status": inflicts, "text": landed["line"]})
+        enc.statuses = self._dump_statuses(statuses)
+
+    def _skirmish_acts(self, enc: Encounter, st: dict, ev: list) -> None:
+        for e in [e for e in ev if e["t"] == "act"]:
+            spec = skirmish.INTENTS[e["id"]]
+            e["name"], e["element"] = spec["name"], spec["element"]
+            if spec["kind"] == "hit":
+                self._skirmish_blow(enc, st, ev, power=spec["power"], element=spec["element"], inflicts=spec["inflicts"], name=spec["name"])
+            elif spec["kind"] == "shell":
+                st["shell"] = 3
+                ev.append({"t": "guard", "text": "It is behind its guard. The next three hits land at half. A line you type goes straight through."})
+            elif spec["kind"] == "mend":
+                if any(s["id"] in ("BURNING", "POISONED") for s in st["foe"]):
+                    ev.append({"t": "mend_failed", "text": "It tries to mend and cannot, with that in it."})
+                else:
+                    gain = min(st["hp_max"] - st["hp"], max(1, st["hp_max"] // 5))
+                    st["hp"] += gain
+                    ev.append({"t": "mend", "amount": gain, "text": f"It mends {gain}."})
+            elif spec["kind"] == "drain":
+                took = min(4, int(self.state["player"]["mana"]))
+                self.state["player"]["mana"] -= took
+                ev.append({"t": "drain", "amount": took, "text": f"{took} focus goes somewhere else."})
+            elif spec["kind"] == "rage":
+                st["rage"] = 1
+                ev.append({"t": "rage", "text": "The next thing it lands will be half as bad again."})
+            skirmish._next_intent(st)
+
+    def _skirmish_gain(self, enc: Encounter, st: dict, ev: list) -> None:
+        """Focus earned this turn, unless something is sitting on it."""
+        gain, st["gain"] = int(st.get("gain", 0)), 0
+        player = self.state["player"]
+        if not gain:
+            return
+        if any(s.get("id") == "VOIDED" for s in enc.statuses):
+            ev.append({"t": "blocked", "text": "Voided. No focus comes back."})
+            return
+        before = int(player["mana"])
+        player["mana"] = min(int(player["mana_max"]), before + gain)
+        if player["mana"] > before:
+            ev.append({"t": "focus", "amount": player["mana"] - before})
+
+    def skirmish_act(self, action: str, value: str = "", how: str = "click") -> dict:
+        """One thing the player did. Always answers with the whole fight."""
+        enc = self.encounter
+        if not enc:
+            return {"error": "no active encounter"}
+        problem = self.by_id.get(enc.problem_id)
+        if problem is None or not skirmish.available(problem, enc):
+            return {**finalexam.refuse(skirmish.CAPABILITY), "error": "this one is written by hand"}
+        st = self._skirmish_state(problem, enc)
+        if not st:
+            return {"error": "nothing here is fought a line at a time"}
+        player, ev, out = self.state["player"], [], {}
+        value = str(value or "")[:600]
+        if action == "reveal":
+            st["open"] = True
+        elif action == "strike":
+            if st["i"] >= len(st["steps"]):
+                return {"error": "every line is written", "skirmish": self.skirmish_view(problem, enc)}
+            shown = skirmish.view(problem, st)["options"]
+            if how == "click":
+                if not value.isdigit() or int(value) >= len(shown):
+                    return {"error": "that is not one of them"}
+                value = shown[int(value)]
+            else:
+                how = "type" if st["open"] else "blind"
+            enc.first_code_at = enc.first_code_at or time.time()
+            out = skirmish.strike(problem, st, value, how, element=self._player_element(enc))
+            ev += out.pop("events")
+            # A strike is a turn, so a potion may ride with the next one, and
+            # whatever is on the player bites now.
+            self._advance_turn(enc, correct=out["ok"])
+            statuses = self._load_statuses(enc.statuses)
+            tick = elements.tick_statuses(statuses, int(player["stamina_max"]))
+            enc.statuses = self._dump_statuses(statuses)
+            if tick["damage"]:
+                before = int(player["stamina"])
+                player["stamina"] = max(1, before - int(tick["damage"]))
+                ev.append({"t": "you_dot", "damage": before - player["stamina"], "text": " ".join(tick["lines"][:2])})
+            if out["ok"]:
+                self._skirmish_acts(enc, st, ev)
+            elif st["hp"] > 0:
+                self._skirmish_blow(enc, st, ev, power=0.8, element="", name="the counter-swing")
+        elif action == "cast":
+            sp = skirmish.SPELLS.get(value)
+            if not sp or player["level"] < sp["level"]:
+                return {"error": "not learned", "message": "That one comes later."}
+            if st["spell_used"]:
+                return {"error": "one spell a turn", "message": "One spell a turn. Land a line and the next one is ready."}
+            cost = self._spell_cost(sp)
+            if player["mana"] < cost:
+                return {"error": "not enough focus", "message": f"{sp['name']} costs {cost} focus. Typing a line earns the most back."}
+            player["mana"] -= cost
+            back = skirmish.cast(st, value, ev, bond=1 + 0.25 * self._resonance(sp["element"]))
+            self._skirmish_mend(enc, back, ev)
+        elif action == "pet":
+            pet_id, element, rank = self._skirmish_pet(enc)
+            if not pet_id or st["pet"] < skirmish.PET_FULL:
+                return {"error": "not ready", "message": "It is not ready yet. Every line you land brings it closer, and typed ones count double."}
+            self._skirmish_mend(enc, skirmish.pet_acts(st, pet_id, element, rank, ev), ev)
+        elif action == "rift":
+            rift = st.get("rift")
+            if not rift:
+                return {"error": "nothing is being cast", "skirmish": self.skirmish_view(problem, enc)}
+            rift["at"] = rift["at"] or time.time()
+            out["rift"] = counterspell.client(counterspell.BY_ID[rift["id"]], rift["seconds"], problem.id)
+            out["rift"]["left"] = max(1, round(rift["seconds"] - (time.time() - rift["at"])))
+        elif action == "seal":
+            out["sealed"] = skirmish.seal_rift(st, value, how, time.time(), ev, timed=bool(self.state["settings"].get("spell_timer", True)))
+            if out["sealed"]["ok"]:
+                self.state["stats"]["interrupts"] = int(self.state["stats"].get("interrupts", 0)) + 1
+        else:
+            return {"error": "unknown action"}
+        self._skirmish_gain(enc, st, ev)
+        enc.skirmish = st
+        self._write_encounter(enc)
+        self.save()
+        return {**out, "events": ev, "skirmish": self.skirmish_view(problem, enc)}
+
+    def _skirmish_mend(self, enc: Encounter, back: dict, ev: list) -> None:
+        player = self.state["player"]
+        if back.get("heal"):
+            before = int(player["stamina"])
+            player["stamina"] = min(int(player["stamina_max"]), before + max(2, int(round(player["stamina_max"] * back["heal"]))))
+            ev.append({"t": "heal", "amount": player["stamina"] - before})
+        if back.get("focus"):
+            before = int(player["mana"])
+            player["mana"] = min(int(player["mana_max"]), before + int(back["focus"]))
+            ev.append({"t": "focus", "amount": player["mana"] - before})
+        if back.get("cleanse") and enc.statuses:
+            enc.statuses = []
+            ev.append({"t": "cleanse", "text": "Whatever was on you is gone."})
+
+    def _skirmish_settle(self, problem, enc: Encounter, code: str) -> dict:
+        """What a solved fight was worth, and what it may be filed as."""
+        if not skirmish.available(problem, enc):
+            return {}
+        st = enc.skirmish or {}
+        used = bool(st.get("typed") or st.get("clicked"))
+        whole = not used and enc.rung in (0, scaffold.WRITE_IT_ALL)
+        worth = skirmish.reward(st if used else None, problem.difficulty, raw=whole)
+        if not used and not whole:
+            # A blank filled in by hand is one line, typed.
+            worth = {"multiplier": 1 + skirmish.TYPE_RATE.get(problem.difficulty, 0.5) / 2,
+                     "rows": [{"name": "FILLED IN BY HAND", "bonus": skirmish.TYPE_RATE.get(problem.difficulty, 0.5) / 2}]}
+        lines = st.get("typed", 0) if used else len(skirmish.plan(problem)["steps"])
+        if problem.id in (self.state.get("solved_ids") or []) and not enc.is_retest:
+            lines = 0                           # ink is for new ground
+        points = skirmish.ink(self.state.setdefault(self.INK, {"lines": 0}), lines)
+        self.state["unspent_points"] += points
+        return {**worth, "typed": st.get("typed", 0), "clicked": st.get("clicked", 0), "raw": whole, "ink": lines,
+                "points": points, "book": skirmish.ink_view(self.state[self.INK]), "counters": st.get("counters", 0)}
+
     # -- the pouch ---------------------------------------------------------
     def _pouch(self) -> potions.Pouch:
         return potions.Pouch.from_state(self.state)
@@ -1858,6 +2115,14 @@ class Game:
         # sent unconditionally, including for an unchosen class, because the
         # generic hero has a body too.
         look["body"] = classes.body_of(self.state)
+        # What each slot is wearing, so a new helm is a new helm on the figure.
+        # Rarity and icon only: a picture needs no more than that.
+        look["_worn"] = {
+            slot: {"id": item_id, "rarity": items.BY_ID[item_id].rarity,
+                   "icon": items.BY_ID[item_id].icon}
+            for slot, item_id in equipped.items()
+            if slot in ("head", "chest", "hands", "feet", "offhand", "back")
+            and item_id in items.BY_ID}
         cls = (self.state.get("class") or {}).get("class", "")
         if cls:
             look["sprite"] = cls
@@ -3584,6 +3849,10 @@ class Game:
             # a client that draws both of them needs.
             "still_held": [captives._view(person)
                            for person in captives.still_held(self.state)],
+            # The rooms they are held in, as written, for a client that shows
+            # the cages before the fight. Read-only and before any clock.
+            "chambers": {boss: captives.chamber(boss, self.state)
+                         for boss in captives.HOLDINGS},
             # THE THIRD LIST, which `still_held` already subtracts and which
             # used to have no route to a client at all. On the ordinary
             # fourteen-key playthrough everybody is carried out by hand and this
@@ -4834,6 +5103,9 @@ class Game:
             "hazard": (lambda h: {"id": h.id, "name": h.name, "blurb": h.blurb}
                        if h else {})(elements.hazard_for(problem.realm)),
         }
+        fight = self.skirmish_view(problem, enc)
+        if fight:
+            payload["skirmish"] = fight
         if enc.holdout:
             # The client cannot work this out for itself: `player_view` ships
             # neither `sealed` nor `lineage_id`, because a player who can read
@@ -5022,6 +5294,13 @@ class Game:
                                    declared_pattern=declared_pattern or None)
         feedback = grading.battle_feedback(report, problem)
         first_try = solved and enc.submits == 1
+        if solved and skirmish.available(problem, enc):
+            # A clear is filed under what the player actually did. Chosen lines
+            # are not written ones, and the curriculum has to be able to tell.
+            rung, ceiling, helped = skirmish.evidence(enc.skirmish, enc.rung)
+            enc.rung, enc.hints_used = rung, enc.hints_used + helped
+            if ceiling:
+                enc.rank_ceiling = _worse_rank(enc.rank_ceiling or ceiling, ceiling)
         rank = grading.rank_for(solved=solved, hints_used=enc.hints_used,
                                 seconds=seconds,
                                 target_seconds=self._graced_target(problem),
@@ -5860,6 +6139,8 @@ class Game:
             multiplier += fx.get("retest_bonus", 0.0)
         if solved:
             multiplier *= combat["xp_multiplier"]
+        worth = self._skirmish_settle(problem, enc, code) if solved and code else {}
+        multiplier *= worth.get("multiplier", 1.0)
         xp = int(round(base_xp * multiplier))
         player["xp"] += xp
 
@@ -6247,6 +6528,7 @@ class Game:
         interval = srsmod.interval_days(entry.stage, entry.ease)
         result = {
             "solved": solved, "rank": rank, "xp": xp, "combo": player["combo"],
+            "skirmish": worth or None,
             "combo_multiplier": combo, "seconds": round(seconds, 1),
             "target_seconds": problem.target_seconds,
             "feedback": feedback,

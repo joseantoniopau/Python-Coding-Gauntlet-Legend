@@ -1,0 +1,120 @@
+/* What the hero is wearing, on the hero.
+ *
+ * gear.webp holds four suits cut into head, body, hands and boots over the same
+ * eighteen poses, plus every weapon and shield as its own painting. When the
+ * equipment changes, the whole set of poses is dressed once: body, boots, head,
+ * then the weapon at that pose's fist, then the fist closed over its grip. The
+ * result goes into the cast sheet as `hero/you/...`, so the field, the fight and
+ * the cutscenes all light, shade and animate the equipped figure with no idea
+ * that it was assembled. */
+import { wear } from './actors.js';
+const BASE = '/art/hd/';
+let meta = null, sheet = null, pending = null, worn = '', last = null;
+
+export function loadGear() {
+  if (pending) return pending;
+  if (typeof Image === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(false);
+  pending = Promise.all([
+    Promise.resolve().then(() => fetch(BASE + 'gear.json')).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + 'gear.webp'; }),
+  ]).then(([m, i]) => { if (m && i) { meta = m; sheet = i; } if (meta && last) dress(last); return !!meta; });
+  return pending;
+}
+export const thing = (name) => (meta && meta.things[name]) || null;
+export const gearSheet = () => sheet;
+
+const SUIT = { UNCOMMON: 'steel', RARE: 'steel', EPIC: 'epic', LEGENDARY: 'legend', MYTHIC: 'legend', ARTIFACT: 'legend' };
+const GRADE = { UNCOMMON: 1, RARE: 1, EPIC: 2, LEGENDARY: 2, MYTHIC: 2, ARTIFACT: 2 };
+/* Length against a 176-pixel hero, where the fist closes (0 is the tip), and
+ * the angles a kind of weapon is held at when it differs from a sword. */
+const KIND = {
+  sword: { l: 104, g: .83 }, sabers: { l: 92, g: .82, pair: true }, dagger: { l: 62, g: .82 },
+  axe: { l: 116, g: .6, two: true, a: { ready: -38, strike: 6, guard: -62, victory: -98 } },
+  hammer: { l: 116, g: .6, two: true, a: { ready: -38, strike: 8, guard: -62, victory: -98 } },
+  spear: { l: 184, g: .68, two: true, a: { ready: -22, strike: -8, guard: -58, cast: 138, victory: -96 } },
+  lance: { l: 176, g: .86, two: true, a: { ready: -18, strike: -6, guard: -56, cast: 138, victory: -96 } },
+  staff: { l: 158, g: .6, two: true, a: { ready: -82, strike: -24, guard: -74, cast: -97, hurt: -64, victory: -95 } },
+  bow: { l: 126, g: .5, two: true, a: { ready: -80, strike: -90, guard: -90, cast: -98, hurt: -66, victory: -98 } },
+  relic: { l: 74, g: .8, a: { ready: -80, strike: -50, guard: -80, cast: -98, hurt: -60, victory: -95 } },
+};
+const LINE = {
+  analysts_calipers: { l: 112, g: .85 }, draft_axe: { ...KIND.axe, l: 122 }, recall_chain: { l: 112, g: .9, a: { ready: 40 } },
+  boundary_maul: { ...KIND.hammer, l: 124 }, toolwrights_spanner: { ...KIND.hammer, l: 112 }, tracing_needle: { l: 118, g: .88 },
+};
+
+/** The outfit as ids: everything the pictures depend on and nothing else. */
+export function outfit(look) {
+  const o = look || {}, w = o._weapon || {}, g = o._worn || {}, tier = {};
+  for (const p of o._pieces || []) if (p && p.piece) tier[p.piece] = Number(p.at) || 0;
+  const plate = (tier.legendary || 0) > 0;
+  const suit = (slot) => (plate ? 'legend' : SUIT[g[slot] && g[slot].rarity] || 'base');
+  const names = ['Rusted', 'Honed', 'Tempered', 'Runed', 'Legendary', 'Mythic'];
+  const rung = Number.isFinite(w.rung) ? w.rung : Math.max(0, names.indexOf(String(w.name || '')));
+  const grade = rung >= 4 ? 2 : rung >= 2 ? 1 : 0, line = LINE[w.line] ? w.line : '';
+  const kind = line || (KIND[o.weapon] ? o.weapon : 'sword');
+  return { head: suit('head'), body: suit('chest'), hands: suit('hands'), boots: suit('feet'), kind, line, grade,
+    shield: o.shieldless || (LINE[kind] || KIND[kind]).two ? -1 : plate ? 2 : GRADE[g.offhand && g.offhand.rarity] || 0,
+    armed: o.weapon !== null && o.unarmed !== true,
+    wear: { head: tier.helmet ?? 100, body: tier.chestplate ?? 100, hands: tier.gauntlets ?? 100, boots: tier.boots ?? 100, shield: tier.shield ?? 100 } };
+}
+
+const LIT = { chest0o: .12, chest1: .04, chest1o: .16, chest2: .02, chest2o: .2, shrine: .14, portalo: .2, lamppost: .2, niche: .2 };
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').imageSmoothingEnabled = false; return c; };
+
+/* A battered piece is duller and scored across, in its own silhouette. */
+function battered(r, hurt) {
+  const c = canvas(r[2], r[3]), x = c.getContext('2d'); x.drawImage(sheet, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+  if (hurt <= 0) return c;
+  x.globalCompositeOperation = 'source-atop'; x.fillStyle = `rgba(38,28,24,${0.42 * hurt})`; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = `rgba(14,10,10,${0.75 * hurt})`; const n = Math.round(3 + hurt * 7);
+  for (let i = 0; i < n; i++) { let a = (i * 0.618 % 1) * c.width, b = (i * 0.381 % 1) * c.height; for (let k = 0; k < 5; k++) { x.fillRect(Math.round(a), Math.round(b), 2, 2); a += 2; b += (i % 2 ? 2 : -2); } }
+  return c;
+}
+
+/** Dress every pose. Cheap to call: the same outfit is only ever built once. */
+export function dress(look) {
+  last = look || {}; if (!meta || !sheet) return false;
+  const f = outfit(last), key = JSON.stringify(f); if (key === worn) return true;
+  const spec = f.line ? LINE[f.line] : KIND[f.kind], art = f.armed ? thing(`${f.kind}${f.grade}`) || thing(`sword${f.grade}`) : null;
+  const shield = f.shield >= 0 ? thing(`shield${f.shield}`) : null, out = {}, cut = {};
+  const piece = (pose, part) => {
+    const p = meta.poses[pose].parts, r = (p[f[part]] || p.base)[part] || p.base[part]; if (!r) return null;
+    const id = r.join() + part; return [cut[id] || (cut[id] = battered(r, f[part] === 'base' && (part === 'head' || part === 'hands') ? 0 : Math.max(0, 1 - f.wear[part] / 75))), r[4], r[5]];
+  };
+  for (const pose in meta.poses) {
+    const p = meta.poses[pose], walk = pose.includes('/'), face = pose.split('/')[0], pad = 120;
+    const c = canvas(p.w + pad * 2, p.foot + pad), x = c.getContext('2d'), ox = pad, oy = pad, glint = {};
+    const lay = (part) => { const q = piece(pose, part); if (q) x.drawImage(q[0], ox + q[1], oy + q[2]); };
+    // The painting points straight up; `deg` is where the point should go.
+    const blade = (hx, hy, deg, g, k = 1) => {
+      if (!art) return; const r = art.r, h = spec.l * k, w = h * r[2] / r[3], a = (deg + 90) * Math.PI / 180;
+      x.save(); x.translate(ox + hx, oy + hy); x.rotate(a); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(sheet, r[0], r[1], r[2], r[3], -w / 2, -h * g, w, h); x.restore();
+      if (!walk) { glint.hand = [ox + hx, oy + hy]; glint.tip = [ox + hx + Math.sin(a) * h * g, oy + hy - Math.cos(a) * h * g]; }
+    };
+    const guard = (hx, hy, k = 1) => { if (!shield) return; const r = shield.r, h = 66 * k, w = h * r[2] / r[3]; x.save(); if (f.wear.shield < 60) x.filter = 'brightness(.7) saturate(.6)'; x.imageSmoothingEnabled = true; x.drawImage(sheet, r[0], r[1], r[2], r[3], ox + hx - w / 2, oy + hy - h / 2, w, h); x.restore(); };
+    if (walk) {
+      const [sx, sy] = p.spine, long = spec.l > 130 ? 0.86 : 0.92;
+      if (face === 'down') { blade(sx - 4, sy - 12, 124, .5, long); if (spec.pair) blade(sx + 4, sy - 12, 56, .5, long); }
+      lay('body'); lay('boots');
+      if (face === 'left') blade(sx + 12, sy + 8, 104, .5, long * .94);
+      if (face === 'up') { blade(sx, sy + 10, 52, .5, long); if (spec.pair) blade(sx, sy + 10, 128, .5, long); guard(sx, sy + 22, .92); }
+      lay('head'); lay('hands');
+    } else {
+      const q = p.weapon, deg = (spec.a && spec.a[pose]) ?? q[2];
+      if (spec.pair && p.shield) blade(p.shield[0], p.shield[1] + 6, deg + 18, spec.g, .92);
+      lay('body'); lay('boots'); lay('head'); blade(q[0], q[1], deg, spec.g); lay('hands');
+      if (p.shield && !spec.pair) guard(p.shield[0], p.shield[1]);
+    }
+    // Trim, but keep the body's middle in the middle: that is what stands on the mark.
+    const d = x.getImageData(0, 0, c.width, c.height).data; let half = 8, top = c.height; const mid = ox + p.mid;
+    for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) if (d[(j * c.width + i) * 4 + 3] > 40) { half = Math.max(half, Math.abs(i - mid) + 1); if (j < top) top = j; }
+    const W = Math.min(half * 2, 2 * Math.min(mid, c.width - mid)), H = c.height - top, L = mid - W / 2, t = canvas(Math.round(W), H); t.getContext('2d').drawImage(c, -L, -top);
+    const rel = H / 176, m = { tall: 1.8, rel, w: t.width, h: H };
+    for (const k in glint) m[k] = [(glint[k][0] - L) / W, (glint[k][1] - top) / H];
+    if (f.grade) m.edge = f.grade === 2 ? [1, .62, .2] : [.66, .5, 1];
+    out[`hero/you/${pose}`] = { m, img: t };
+  }
+  // Chests, shrines and the rest are figures too, so they cast and catch light.
+  for (const n in meta.things) { const q = meta.things[n]; if (!q.tall) continue; const c = canvas(q.r[2], q.r[3]); c.getContext('2d').drawImage(sheet, q.r[0], q.r[1], q.r[2], q.r[3], 0, 0, q.r[2], q.r[3]); out[`obj/${n}`] = { m: { tall: q.tall, w: q.r[2], h: q.r[3], glow: LIT[n] || 0 }, img: c }; }
+  worn = key; wear(out); return true;
+}

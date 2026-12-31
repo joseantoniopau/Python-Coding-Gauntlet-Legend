@@ -82,6 +82,8 @@ export const api = {
       method: 'POST', body: JSON.stringify({ problem_id: problemId, mode }),
     }),
   run: (code) => call('/api/run', { method: 'POST', body: JSON.stringify({ code }) }),
+  // One turn of a fight: a line landed, a spell, the companion, or a counter.
+  skirmish: (action, value = '', how = 'click') => call('/api/skirmish', { method: 'POST', body: JSON.stringify({ action, value, how }) }),
   submit: (body) => call('/api/submit', { method: 'POST', body: JSON.stringify(body) }),
   mcq: (choice) => call('/api/mcq', { method: 'POST', body: JSON.stringify({ choice }) }),
   hint: (level) => call('/api/hint', { method: 'POST', body: JSON.stringify({ level }) }),

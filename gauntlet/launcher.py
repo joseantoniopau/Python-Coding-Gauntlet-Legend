@@ -87,7 +87,17 @@ def open_window(url: str) -> subprocess.Popen | None:
     return None
 
 
+def _give_output_a_home() -> None:
+    """A desktop shortcut on Windows starts pythonw, which has no console: there
+    `sys.stdout` is None and the first thing to write to it stops the game."""
+    if sys.stdout is None or sys.stderr is None:
+        log = open(config.log_path(), "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+
+
 def main() -> int:
+    _give_output_a_home()
     from . import server
 
     print(f"{config.APP_NAME} {config.VERSION}")

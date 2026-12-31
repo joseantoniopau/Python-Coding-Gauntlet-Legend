@@ -1383,3 +1383,26 @@ select:focus-visible, textarea:focus-visible {
 #screen-repo .repo-shell { width:100%; }
 #screen-repo .repo-head h2 { min-width:0; overflow-wrap:anywhere; }
 #screen-repo .repo-diff { min-width:0; }
+
+/* ---- HD-2D ---- */
+#world-canvas-hd { position: absolute; left: 0; top: 0; display: block; z-index: 0; }
+#world-canvas-hd[hidden] { display: none; }
+#world-canvas { position: relative; z-index: 1; }
+body.hd2d #world-canvas-wrap::after { display: none; }   /* the renderer has its own lens */
+
+/* The wide battle stage: the set fills the band, the problem lies on glass. */
+#screen-battle.hd-stage #battle-top { position: relative; padding: 0; gap: 0; background: #05060a; border-bottom: 2px solid #c9a45c55; }
+#screen-battle.hd-stage #enemy-stage { position: absolute; inset: 0; filter: none; }
+#screen-battle.hd-stage #battle-stage { width: 100%; aspect-ratio: auto; border: 0; box-shadow: none; background: #05060a; }
+#screen-battle.hd-stage #battle-stage::after { display: none; }
+#screen-battle.hd-stage #enemy-strip { display: none; }
+#screen-battle.hd-stage #battle-brief {
+  position: relative; z-index: 3; flex: 0 0 auto; width: max(400px, 40%); margin: 14px 16px 14px auto; padding: 16px 22px;
+  border: 1px solid rgba(222,188,122,.34); border-radius: 3px;
+  background: linear-gradient(180deg, rgba(10,13,24,.86), rgba(8,10,18,.80)); backdrop-filter: blur(9px) saturate(1.1);
+  box-shadow: 0 12px 34px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,240,205,.12);
+}
+body.high-contrast #screen-battle.hd-stage #battle-brief { background: #05060a; backdrop-filter: none; }
+
+/* HD speakers are paintings: shown larger, and never with squared-off scaling. */
+#dialogue canvas.hd-face { image-rendering: auto; width: 104px; height: 104px; flex-basis: 104px; border-radius: 4px; background: radial-gradient(circle at 50% 30%, #3b4a6a, #141a2c); box-shadow: 0 0 0 1px rgba(232,200,140,.5); }

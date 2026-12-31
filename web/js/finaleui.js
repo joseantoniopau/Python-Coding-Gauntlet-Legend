@@ -180,7 +180,7 @@ function mount() {
   LAYER.setAttribute('aria-label', SCENE.title || 'The last scene');
   LAYER.innerHTML = `
     <div class="fin-stage">
-      <canvas class="fin-art" id="fin-art" width="960" height="540" aria-hidden="true"></canvas>
+      <canvas class="fin-art" id="fin-art" width="1280" height="720" aria-hidden="true"></canvas>
       <div class="fin-lines" id="fin-lines" tabindex="0" aria-label="Scene dialogue"></div>
       <div class="fin-card" id="fin-card"></div>
       <div class="fin-rail" id="fin-rail"></div>
@@ -410,7 +410,7 @@ function ensureStyle() {
   flex: 1; position: relative; display: grid; grid-template-rows: minmax(0,1fr) auto auto;
   padding: 0 3vw 12px; overflow: hidden; min-height: 0;
 }
-.fin-art { grid-row: 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; image-rendering: pixelated; }
+.fin-art { grid-row: 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .fin-lines { grid-row: 2; position: relative; z-index: 4; width: min(88ch,100%); max-height: 25vh; overflow-y: auto;
   margin: 0 auto; padding: 8px 18px; border-left: 2px solid #9d7b59;
   background: #0b1220ed; box-shadow: 0 3px 0 #050a12; }

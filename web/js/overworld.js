@@ -58,6 +58,16 @@ import * as monsterart from './monsterart.js';
  * walking into a fight continuous: same region, same moment, same weather. */
 import * as stagelayer from './battlescene.js';
 import { audio } from './audio.js';
+import { HD2D } from './hd2d/renderer.js';
+import { heroKey as hdHeroKey } from './hd2d/actors.js';
+import { dress as hdDress } from './hd2d/wardrobe.js';
+
+const NOTHING = () => {};
+const CHEST_TIER = [['python_village', 'fields_of_syntax', 'hashmap_highlands', 'stringwood_labyrinth', 'array_caverns'], [],
+  ['graph_wastes', 'dp_ruins', 'debugging_dungeon', 'complexity_tower', 'coding_coliseum', 'null_kings_castle']];
+/* Passers-by: nobody a boss is holding is ever seen walking about free. */
+const TOWN = [['merchant', 'steward'], ['child', 'pel'], ['testsmith', 'cartographer'], ['ranger', 'scribe']];
+import { graphics, worldTime } from './hd2d/prefs.js';
 
 const T = tiles.TILE_SIZE;
 const MAP_W = 48;
@@ -170,7 +180,7 @@ function hash(str) {
 const TRAIL_SAMPLES = 96;      // ring buffer depth; ~96px of ground at 1px steps
 const TRAIL_MIN_STEP = 1;      // px the player must cover before a new sample
 const COMPANION_LAG = 18;      // px of walked ground between you and it
-const COMPANION_MAX_SPEED = 190;  // px/s; the player walks at 112
+const COMPANION_MAX_SPEED = 230;  // px/s; the player walks at 112
 const COMPANION_STRIDE = 7;    // px of ground per gait frame
 const COMPANION_MOVING = 6;    // px/s below which it is standing, not walking
 const SETTLE_AFTER = 0.30;     // s of you standing still before it comes alongside
@@ -592,6 +602,9 @@ const ON_SCREEN_FLOOR = 4;      // a clear sky still has air in it
 const PARTICLE_CEILING = 300;   // and a dragged window never buys a swarm
 const SKY_POLL_SECONDS = 2;     // how often the field notices the sky changed
 
+/* True while the HD-2D renderer is lifting sprites off the page. */
+const HD_SHEET = { on: false };
+
 export class Overworld {
   constructor(canvas) {
     this.canvas = canvas;
@@ -736,8 +749,19 @@ export class Overworld {
                         markers: this.markers, solid: (x, y) => this.solid(x, y),
                         viewW: 640, viewH: 420, scale: 3, camX: 0, camY: 0, seq: 0 };
 
+    /* The HD-2D set. Null when this browser cannot run it, and then nothing
+     * below behaves any differently from the way it always has. */
+    this.hd = canvas.parentElement ? HD2D.create(this) : null;
     this._bindInput();
   }
+
+  /* Something happened at a marker: let the HD set react to it. */
+  react(kind, m) {
+    if (kind === 'chest') m.opened = true;
+    if (this.hd && this.hd.active) this.hd.life.event(kind, m.x + 0.5, m.y + 0.8, { tier: this.chestTier });
+  }
+  /* The better the ground, the better the box. The page inside is a page. */
+  get chestTier() { const i = CHEST_TIER.findIndex(row => row.includes(this.region && this.region.id)); return i < 0 ? 1 : i; }
 
   setEquipment(opts) {
     this.hero = sprites.heroSprites(opts || {});
@@ -750,6 +774,7 @@ export class Overworld {
      * the sprite key and the take mask, so the new frames simply build new
      * plates and the old ones age out of the cap. */
     this._heroLook = opts || {};
+    hdDress(this._heroLook);
     /* The cache key for the hero's frames, and the reason re-equipping
      * mid-spell is safe rather than merely legal. unmakingfx keys its plates
      * and contours on the string this file hands it, so a key built only from
@@ -779,6 +804,11 @@ export class Overworld {
     // Canvas CSS box -> backing store -> world.
     const bx = (clientX - rect.left) * (this.viewW / rect.width);
     const by = (clientY - rect.top) * (this.viewH / rect.height);
+    if (this.hd && this.hd.active) {
+      const q = this.hd.unproject(bx, by); if (!q) return false;
+      const ex = q.x - (c.px + T / 2), ey = q.y - (c.py + T - 8);
+      return ex * ex + ey * ey <= 18 * 18;
+    }
     const wx = bx / s + (this._camX || 0);
     const wy = by / s + (this._camY || 0);
     const dx = wx - c.px;
@@ -801,6 +831,12 @@ export class Overworld {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
         e.preventDefault();
       }
+      /* F1 swaps the two renderers on the spot, mid-step if you like. */
+      if (e.key === 'F1' && this.hd) {
+        e.preventDefault(); const on = graphics.toggle();
+        if (this.onGraphics) this.onGraphics(on);
+        return;
+      }
       this.keys.add(e.key.toLowerCase());
       /* E. He is dismissible and he is not waiting for it. Escape only: the
        * interact key belongs to the world, and a villain who eats the key you
@@ -812,6 +848,11 @@ export class Overworld {
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
+    this.canvas.addEventListener('wheel', (e) => {
+      if (!this.running || !this.hd || !this.hd.active) return;
+      e.preventDefault();
+      this.hd.zoomT = Math.max(0.62, Math.min(1.55, this.hd.zoomT * Math.exp(e.deltaY * 0.0011)));
+    }, { passive: false });
   }
 
   load(region, tier = 2, spawn) {
@@ -821,6 +862,7 @@ export class Overworld {
     this.tier = tier;
     const grid = buildGrid(region);
     this.markers = placeMarkers(region, grid, tier);
+    this.props = null;
     this.scene = tiles.createScene({
       regionId: region.id, palette: region.palette, tier,
       biome: region.biome, grid,
@@ -869,6 +911,7 @@ export class Overworld {
     this._kingWorld.regionId = region.id;
     this._kingWorld.markers = this.markers;
     this.resize();
+    if (this.hd) this.hd.load(region);
   }
 
   resize() {
@@ -889,6 +932,7 @@ export class Overworld {
     this.ctx.imageSmoothingEnabled = false;
     this.viewW = w; this.viewH = h;
     this.scale = fieldScale(w, h);
+    if (this.hd) this.hd.resize(w, h, dpr);
     this._overlayBoxAt = -1;   // the row _overlayGuard measures just moved
     /* THE STORM IS REBUILT HERE OR IT IS NEVER REBUILT. resize() is the only
      * thing in this file that changes `scale`, and the particle count is a
@@ -973,17 +1017,52 @@ export class Overworld {
     } catch (e) { return false; }   // a footstep is never load-bearing
   }
 
+  /* Who is standing there. The people you brought home stand in their own
+   * village; until then it is whoever else lives in it. */
+  _folkFor(m) {
+    const here = this.markers.filter(k => k.kind === 'npc'), i = here.indexOf(m), home = this.neighbours || [];
+    if (home[i]) return 'folk/' + home[i];
+    const h = hash(m.id), pool = TOWN[i % TOWN.length]; return 'folk/' + pool[h % pool.length];
+  }
+
   solid(x, y) {
     if (!this.scene) return true;
     if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) return true;
-    return tiles.isSolid(this.scene.grid[y][x]);
+    return tiles.isSolid(this.scene.grid[y][x]) || !!(this.props && HD_SHEET.on && this.props.has(`${x},${y}`));
+  }
+
+  /* WHAT A SETTLEMENT LEAVES LYING ABOUT. The HD set has a well, a stall,
+   * barrels, crates, lamps and signposts and the map has no codes for any of
+   * them, so they are placed here, on the HD set only. Each one is solid, and
+   * a tile is taken only when every walkable tile round it still reaches every
+   * other without it: a barrel can never be the thing that closes a road. */
+  _dressTown() {
+    this.props = new Map(); this.propLights = [];
+    const g = this.scene.grid, code = tiles.TERRAIN, homes = this.markers.filter(m => m.kind === 'building'), exits = this.markers.filter(m => m.kind === 'exit');
+    const open = (x, y) => x > 1 && y > 1 && x < MAP_W - 2 && y < MAP_H - 2 && !tiles.isSolid(g[y][x]) && !this.props.has(`${x},${y}`);
+    const RING = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
+    const fits = (x, y) => {
+      if (!open(x, y) || g[y][x] === code.PATH || g[y][x] === code.BRIDGE || g[y][x] === code.SHRINE || g[y][x] === code.CHEST) return false;
+      if (Math.abs(x - this.player.x) + Math.abs(y - this.player.y) < 3 || this.markers.some(m => Math.abs(m.x - x) < 2 && Math.abs(m.y - y) < 2 && m.kind !== 'building')) return false;
+      // One unbroken run of open ground round the ring means nothing is cut.
+      const on = RING.map(([a, b]) => open(x + a, y + b)); return on.filter((v, i) => v && !on[(i + 1) % 8]).length <= 1;
+    };
+    const put = (kind, x, y, rx = 2) => {
+      for (let r = 0; r <= rx; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !fits(x + dx, y + dy)) continue;
+        this.props.set(`${x + dx},${y + dy}`, { kind, x: x + dx, y: y + dy }); if (kind === 'lamppost') this.propLights.push({ x: x + dx + .5, y: 1.7, z: y + dy + .75, r: 5.4, f: .05, c: [2.5, 1.55, .72] }); return;
+      }
+    };
+    homes.forEach((m, i) => { put('lamppost', m.x + 3, m.y + 2, 1); put(i % 2 ? 'crates' : 'barrels', m.x - 1, m.y + 1, 1); });
+    if (homes.length > 1) { const cx = Math.round(homes.reduce((s, m) => s + m.x, 0) / homes.length) + 1, cy = Math.round(homes.reduce((s, m) => s + m.y, 0) / homes.length) + 2; put('well', cx, cy, 4); put('stall', cx + 4, cy - 1, 4); put('stall', cx - 4, cy + 1, 3); }
+    exits.forEach(m => put('signpost', m.x + (m.x < MAP_W / 2 ? 3 : -3), m.y - 2, 2));
   }
 
   update(dt) {
     this.time += dt;
     const p = this.player;
     const targetX = p.x * T, targetY = p.y * T;
-    const speed = 112;
+    const speed = this.keys.has('shift') ? 184 : 112;   // hold SHIFT to run
 
     if (Math.abs(p.px - targetX) > 0.5 || Math.abs(p.py - targetY) > 0.5) {
       p.moving = true;
@@ -1011,6 +1090,7 @@ export class Overworld {
         }
       }
     }
+    if (this.hd) this.hd.update(dt);
     p.frame = (p.moving && !this.reducedMotion)
       ? Math.floor(this.time * 8) % 4 : 0;
     if (this.flash > 0) this.flash -= dt * 3;
@@ -1145,6 +1225,7 @@ export class Overworld {
     if (m.kind === 'encounter' || m.kind === 'elite') {
       if (this.solvedNodes.has(m.id)) return;
       this.flash = 1;
+      this.react('fight', m);
       audio.sfx('select');
       if (this.onEnter) this.onEnter(m);
     }
@@ -2182,6 +2263,10 @@ export class Overworld {
     const out = [];
     tiles.collectObjects(this.scene, view, out);
     const t = this.time * 1000;
+    if (HD_SHEET.on) {
+      if (!this.props) this._dressTown();
+      for (const p of this.props.values()) if (p.x > view.x0 - 2 && p.x < view.x1 + 2 && p.y > view.y0 - 2 && p.y < view.y1 + 3) out.push({ x: p.x, y: p.y, sortY: p.y * T + T, hd: { key: `obj/${p.kind}`, x: p.x * T + 8, y: p.y * T + T - 1, w: 8, h: 8 }, draw: NOTHING });
+    }
 
     for (const m of this.markers) {
       /* The y margin is sized for the TALLEST marker, not the commonest one.
@@ -2194,10 +2279,18 @@ export class Overworld {
       if (m.x < view.x0 - 2 || m.x > view.x1 + 2
           || m.y < view.y0 - 3 || m.y > view.y1 + 6) continue;
 
+      // Chests and shrines are lit figures on the HD set. The classic picture
+      // already has them in its tile layer, so they are only offered to HD.
+      if ((m.kind === 'chest' || m.kind === 'shrine') && HD_SHEET.on) {
+        const name = m.kind === 'chest' ? `obj/chest${this.chestTier}${m.opened ? 'o' : ''}` : 'obj/shrine';
+        out.push({ x: m.x, y: m.y, sortY: m.y * T + T, hd: { key: name, x: m.x * T + 8, y: m.y * T + T - 1, w: 8, h: 8 }, draw: NOTHING });
+        continue;
+      }
       if (m.kind === 'encounter' || m.kind === 'elite') {
         if (this.solvedNodes.has(m.id)) {
-          out.push({ x: m.x, y: m.y, sortY: m.y * T + T, draw: (ctx) => {
-            ctx.globalAlpha = 0.4;
+          out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
+            hd: { x: m.x * T + 8, y: m.y * T + 14, w: 8, h: 8, glow: 0.5 }, draw: (ctx) => {
+            ctx.globalAlpha = HD_SHEET.on ? 1 : 0.4;
             ctx.fillStyle = '#8fd07a';
             ctx.fillRect(m.x * T + 6, m.y * T + 7, 4, 4);
             ctx.globalAlpha = 1;
@@ -2238,7 +2331,8 @@ export class Overworld {
         const size = monsterart.monsterSize(key, { region: regionId });
         const sh = monsterart.monsterShadow(key, { region: regionId });
         const ox = (T - size) / 2;
-        out.push({ x: m.x, y: m.y, sortY: m.y * T + T, draw: (ctx) => {
+        out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
+          hd: { key: 'mob/' + key, seed: sprites.hash(m.id) % 97, flip: (m.face || 0) > 0, x: (m.px === undefined ? m.x * T : m.px) + 8, y: (m.py === undefined ? m.y * T : m.py) + T, w: size + 6, h: size + 8, drop: 2 }, draw: (ctx) => {
           sprites.drawGroundShadow(ctx, m.x * T + T / 2, m.y * T + T - 1,
                                    sh.rx, sh.ry, sh.alpha);
           if (img) {
@@ -2250,7 +2344,8 @@ export class Overworld {
         const villager = this.villagers[
           (m.x + m.y + m.id.length) % this.villagers.length];
         const img = villager.idle.down[Math.floor(this.time * 1.5) % 2];
-        out.push({ x: m.x, y: m.y, sortY: m.y * T + T, draw: (ctx) => {
+        out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
+          hd: { key: this._folkFor(m), seed: m.x, x: m.x * T + 8, y: m.y * T + T, w: 24, h: 32 }, draw: (ctx) => {
           sprites.drawGroundShadow(ctx, m.x * T + T / 2, m.y * T + T - 1, 6, 3, 0.3);
           ctx.drawImage(img, m.x * T, m.y * T + T - sprites.HERO_H);
           ctx.fillStyle = '#ffe8a0';
@@ -2261,7 +2356,8 @@ export class Overworld {
         // The authored 64x64 boss, drawn at map scale. It carries its own
         // shadow and ambient motion, so this is one call.
         const key = m.boss || 'titan';
-        out.push({ x: m.x, y: m.y, sortY: m.y * T + T, draw: (ctx) => {
+        out.push({ x: m.x, y: m.y, sortY: m.y * T + T,
+          hd: { key: 'boss/' + bosses.resolveBoss(key), x: m.x * T + 8, y: m.y * T + T, w: 128, h: 112, drop: 6, glow: 0.06 }, draw: (ctx) => {
           bosses.drawBoss(ctx, key, m.x * T + T / 2, m.y * T + T, {
             time: t, scale: 1, colour: m.colour || '#d84a7a',
             reducedMotion: this.reducedMotion,
@@ -2325,7 +2421,9 @@ export class Overworld {
     let shown = img;
     if (u) { try { shown = u.heroImage(img, ukey, facing, fi, pose) || img; }
              catch (e) { shown = img; } }
-    out.push({ x: p.x, y: p.y, sortY: p.py + T + 1, draw: (ctx) => {
+    out.push({ x: p.x, y: p.y, sortY: p.py + T + 1,
+      hd: { key: hdHeroKey(this._heroLook, facing, p.frame, p.moving), flip: facing === 'right', tint: u ? [0.75, 1.05, 0.8] : null,
+            x: p.px + 8, y: p.py + T, w: 40, h: 40, drop: 3 }, draw: (ctx) => {
       sprites.drawGroundShadow(ctx, p.px + T / 2, p.py + T - 1, 6, 3, 0.32);
       ctx.drawImage(shown, Math.round(p.px), Math.round(p.py + T - sprites.HERO_H));
       /* The green ON the sprite — the brief's own words. Arcs crawling his own
@@ -2421,6 +2519,8 @@ export class Overworld {
         const cfi = c.frame % strip.length;
         const ckey = uc ? this._companionKey(cf, cfi, !c.moving) : '';
         if (ca > 0.004) out.push({ x: Math.floor(c.px / T), y: Math.floor(c.py / T), sortY,
+                   hd: { key: 'pet/' + c.animal, flip: cf === 'right' || (cf !== 'left' && p.px > c.px), fade: 1 - ca,
+                         x: c.px + 8, y: Math.round(c.py) + T, w: cw + 6, h: ch + 12, drop: 2 },
                    draw: (ctx) => {
           const prev = ctx.globalAlpha;
           /* `ca` goes on globalAlpha and NEVER into drawGroundShadow's alpha
@@ -2494,6 +2594,7 @@ export class Overworld {
       const time = this.time;
       const rm = this.reducedMotion;
       out.push({ x: Math.floor(h.px / T), y: Math.floor(h.py / T), sortY,
+                 hd: { key: 'mob/' + monsterart.apexKeyFor((this.region && this.region.id) || ''), flip: p.px > h.px, fade: 1 - Math.min(1, h.alpha), x: h.px + 8, y: Math.round(h.py) + T, w: 84, h: 76, drop: 6, glow: 0.12 },
                  draw: (ctx) => apexmod.drawApexBody(ctx, h, time, rm) });
     }
 
@@ -2544,6 +2645,7 @@ export class Overworld {
       const ktime = this.time;
       const krm = this.reducedMotion;
       out.push({ kind: 'king', x: Math.floor(k.ax / T), y: Math.floor(k.ay / T), sortY,
+                 hd: { key: 'king/' + (k.reg.index >= 4 ? 'open' : k.reg.index >= 3 ? 'read' : 'still'), fade: 1 - Math.min(1, k.reg.solidity * k.alpha * 1.15), x: Math.round(k.ax), y: Math.round(k.ay), w: 112, h: 128, drop: 8, glow: 0.35, scale: 0.7 + k.reg.index * 0.12 },
                  draw: (ctx) => kingui.drawKingBody(ctx, k, ktime, krm) });
     }
 
@@ -2713,8 +2815,51 @@ export class Overworld {
       : Math.max(0, Math.min(maxY, Math.round(this.player.py) - halfY));
   }
 
+  /* The HD-2D frame. The GL canvas underneath holds the world; this canvas is
+   * cleared to glass and keeps only what belongs to the screen rather than to
+   * the place: the spell's wash, the King's words and the way out, in the same
+   * order and for the same reasons as below.
+   *
+   * Those layers think in the flat camera's coordinates, so they are handed a
+   * flat camera that agrees with the real one at the only point they ask
+   * about: where the hero is standing. */
+  _drawHD() {
+    const ctx = this.ctx, hd = this.hd, p = this.player;
+    sprites.setFlatShadows(false); HD_SHEET.on = true;
+    try { hd.render(); }
+    catch (e) { hd.failed = true; console.warn('HD-2D frame failed, using classic graphics:', e); return false; }
+    finally { sprites.setFlatShadows(true); HD_SHEET.on = false; }
+    const at = hd.project(hd.hero[0], hd.hero[1], hd.hero[2]);
+    if (at) {
+      this._camX = p.px + T / 2 - at.x / this.scale;
+      this._camY = p.py + T - at.y / this.scale;
+    }
+    const camX = this._camX, camY = this._camY, kw = this._kingWorld;
+    kw.viewW = this.viewW; kw.viewH = this.viewH; kw.scale = this.scale;
+    kw.camX = camX; kw.camY = camY; kw.player = this.player;
+    this._overlayGuard(camX, camY);
+    ctx.clearRect(0, 0, this.viewW, this.viewH);
+    if (this.unmaking) {
+      try { this._unmakingScreenPeak = this.unmaking.drawScreen(ctx, this.viewW, this.viewH); }
+      catch (e) { this._unmakingScreenPeak = 0; }
+      ctx.globalAlpha = 1;
+    }
+    if (this.king) {
+      this._kingWashPeak = kingui.drawIndexWash(ctx, this.king, this.viewW, this.viewH, this.time, this.reducedMotion);
+      this._kingPanelAlpha = kingui.drawKingPanel(ctx, this.king, this.viewW, this.viewH, this.scale, this.time, this.reducedMotion);
+    }
+    this._drawApexOverlay(ctx);
+    return true;
+  }
+
   draw() {
     if (!this.scene) return;
+    if (this.hd) {
+      const live = this.hd.active;
+      if (this.hd.cv.hidden === live) this.hd.cv.hidden = !live;
+      if (this._hdLive !== live) { this._hdLive = live; document.body.classList.toggle('hd2d', live); }
+      if (live && this._drawHD()) return;
+    }
     const ctx = this.ctx;
     const s = this.scale;
     this._camera();

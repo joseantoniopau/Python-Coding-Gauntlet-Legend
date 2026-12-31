@@ -7,6 +7,7 @@
  *
  * Everything is drawn; there are no image assets.
  */
+import { titleReady, drawTitleStage } from './hd2d/titlestage.js';
 import * as pixel from './pixel.js';
 import { createTitleArt } from './cinema.js';
 
@@ -95,6 +96,8 @@ export class TitleScreen {
 
     this._key = (e) => this.onKey(e);
     window.addEventListener('keydown', this._key);
+    this._move = (e) => { this.mx = (e.clientX / (window.innerWidth || 1) - .5) * 2; this.my = (e.clientY / (window.innerHeight || 1) - .5) * 2; };
+    window.addEventListener('pointermove', this._move);
     this.mountMenu();
   }
 
@@ -233,6 +236,7 @@ export class TitleScreen {
   destroy() {
     this.stop();
     window.removeEventListener('keydown', this._key);
+    window.removeEventListener('pointermove', this._move);
     this._modalObserver?.disconnect();
     this.buttons?.forEach(button => { button.onclick = button.onfocus = null; });
     this.menuRoot?.remove();
@@ -253,6 +257,8 @@ export class TitleScreen {
     this.ctx.imageSmoothingEnabled = false;
     this.w = w; this.h = h;
     const layout = this.layout();
+    this.wide = this.hd && w >= 900 && !layout.compact;
+    this.menu.style.left = this.wide ? '78%' : ''; this.menu.style.width = this.wide ? '320px' : '';
     this.menu.style.top = `${Math.round(layout.menuTop)}px`;
     this.menu.classList.toggle('compact', layout.compact);
     if (this.running && this.reducedMotion) this.draw();
@@ -264,9 +270,13 @@ export class TitleScreen {
     const { w, h } = this;
     const t = this.time;
 
-    this.art.draw(ctx, w, h, t, this.reducedMotion);
+    const hd = titleReady();
+    if (hd !== !!this.hd) { this.hd = hd; this.resize(); }
+    if (hd) drawTitleStage(ctx, w, h, t, this.reducedMotion, this.mx || 0, this.my || 0);
+    else this.art.draw(ctx, w, h, t, this.reducedMotion);
 
     // --- the shattered Source, turning overhead
+    if (!hd) {
     const cx = w / 2, cy = h * 0.19;
     const pulse = 1 + Math.sin(t * 1.4) * 0.06;
     ctx.save();
@@ -297,11 +307,13 @@ export class TitleScreen {
       ctx.stroke();
     }
     ctx.restore();
+    }
 
     // --- the logo, assembling from falling runes
-    const {cell, logoTop:y0} = this.layout();
+    const fit = this.layout(), cell = this.wide ? Math.max(4, Math.round(fit.cell * .74)) : fit.cell, y0 = this.wide ? h * .12 : fit.logoTop;
     const logoW = Math.max(this.top.width, this.bottom.width) * cell;
-    const x0 = (w - logoW) / 2;
+    const mid = this.wide ? Math.max(logoW / 2 + 44, w * .235) : w / 2, x0 = mid - logoW / 2;
+    if (hd) { ctx.save(); ctx.shadowColor = 'rgba(6,4,18,.9)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = ctx.shadowOffsetY = Math.max(2, cell * .4) * (window.devicePixelRatio || 1); }
     const topOffset = (Math.max(this.top.width, this.bottom.width) - this.top.width) / 2;
     const botOffset = (Math.max(this.top.width, this.bottom.width) - this.bottom.width) / 2;
 
@@ -329,20 +341,21 @@ export class TitleScreen {
       ctx.globalAlpha = 1;
     }
 
+    if (hd) ctx.restore();
     // --- the words above and below
     ctx.textAlign = 'center';
     ctx.font = `${Math.max(9, Math.floor(cell * 1.35))}px "Press Start 2P", monospace`;
     ctx.fillStyle = 'rgba(232,232,245,0.72)';
-    ctx.fillText('PYTHON CODING', w / 2, y0 - cell * 2.2);
+    ctx.fillText('PYTHON CODING', mid, y0 - cell * 2.2);
     const sub = 'THE ALGORITHM REALMS';
     ctx.fillStyle = `rgba(168,154,255,${0.55 + Math.sin(t * 1.6) * 0.2})`;
-    ctx.fillText(sub, w / 2, y0 + 12 * cell + cell * 3.2);
+    ctx.fillText(sub, mid, y0 + 12 * cell + cell * 3.2);
 
     // --- footer
     ctx.textAlign = 'left';
     ctx.font = '10px "Press Start 2P", monospace';
     ctx.fillStyle = 'rgba(106,102,133,0.9)';
-    ctx.fillText('v1.1.0', 14, h - 14);
+    ctx.fillText('v1.2.0', 14, h - 14);
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(106,102,133,0.75)';
 

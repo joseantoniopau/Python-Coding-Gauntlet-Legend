@@ -1,14 +1,18 @@
 <div align="center">
 
+<img src="web/art/icon/icon-192.png" width="112" alt="A crowned cobra in front of a sword">
+
 # PYTHON CODING GAUNTLET LEGEND
 ### The Algorithm Realms
 
-**An original pixel-art RPG for learning real Python through quests, problem solving and timed practicals.**
+**An HD-2D RPG for learning real Python. Every turn of a fight is a line of code.**
 
 1,018 validated problems · 17 regions · 14 bosses · 16 dungeons · 74 quests · 6 classes
-No accounts. No network. No dependencies. It all runs on your machine.
+No accounts. No dependencies. It all runs on your machine.
 
-[Visit the game site and visual gallery](https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/)
+[See the game and install it](https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/)
+
+![The title screen](docs/assets/hd-title.jpg)
 
 </div>
 
@@ -36,11 +40,46 @@ The RPG systems give practice a setting and a purpose:
 
 ---
 
-## The graphics and practice overhaul
+## The HD-2D overhaul
+
+![A village by day](docs/assets/hd-village.jpg)
+
+The field and the fight are drawn by a WebGL2 renderer written for this game
+(`web/js/hd2d/`), with no libraries: height-mapped ground, layered materials,
+soft shadows, volumetric fog and light shafts, wet reflections, bloom, GPU
+particles, weather, and a day that follows your clock. F1 switches to the
+classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
+
+**Code fights are turn based, and a turn is one line of Python.**
+
+![A counterspell](docs/assets/hd-interrupt.jpg)
+
+- **Click a line or type it.** Clicking hits for 10. Typing hits for 20, or 27
+  if you never open the choices. The bonus XP for typing is largest in the first
+  lessons, and lines written by hand add up to stat points.
+- **Write the whole thing raw** at any time, for the largest bonus. The Timed
+  Practical and the last room are always raw: no choices exist there.
+- **Interrupts.** An enemy spell is a small piece of Python with a hole in it.
+  Fill the hole before the clock runs out and the spell breaks. Type it and it
+  goes back. The clock can be turned off in the menu.
+- **Elements.** Fire and Cold, Poison and Brute, Lightning and Void oppose each
+  other. Weapon, matching gear, spells and companions all sit on that wheel, and
+  crossing two of them sets off a reaction.
+- **Spells and companions answer things.** The spell that counters what the
+  enemy is preparing lights up. Each of the twelve companions has one skill.
+
+What is finally graded is still your code, by the same tests as before. A fight
+with clicked lines cannot rank above A, and mostly clicked ones stop at B, so
+the mastery record still means what it says. See
+[docs/18-hd2d-and-the-skirmish.md](docs/18-hd2d-and-the-skirmish.md).
+
+---
+
+## Classic mode and the practice tools
 
 ![Actual Python gameplay with the battle, code editor and passing visible trials](docs/assets/gameplay.jpg)
 
-*Current gameplay from an isolated demonstration save. [More screenshots and art studies on the game site](https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/).*
+*The classic pixel mode, which F1 switches to.*
 
 - **Original animated art:** a dedicated 40×48 battle hero with six poses,
   equipped previews, expressive portraits, distinct creature anatomy, transformed
@@ -68,8 +107,7 @@ Open `/art.html` on the running local server for the renderer gallery. It includ
 animation, silhouette checks, cinematic fixtures and PNG frame export. The
 [design research](docs/15-reference-research.md) maps 16-bit RPG principles
 to this game; [art direction](docs/08-art-direction.md) records the original
-visual contracts. The game uses original artwork and scenes, with separately
-credited music and fonts.
+visual contracts. Music and fonts are credited separately.
 
 See the [delivery and validation record](docs/16-polish-delivery.md) and the
 [human playtest protocol](docs/17-playtest-protocol.md). Automated checks validate
@@ -125,25 +163,50 @@ problem spends it, pass or fail — the hold-out is finite by design.
 
 ---
 
-## Run it
+## Install it
 
-You need **Python 3.11+** and a browser. Nothing else — no `pip install`.
+You need nothing first. The installer brings its own private copy of Python,
+asks for no administrator password, puts an icon on your desktop and opens the
+game. Run the same line again to update; your save is kept.
 
-**macOS / Linux**
+**Mac** — open Terminal and paste:
+
+```bash
+curl -fsSL https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/install.sh | bash
+```
+
+**Windows 10 or 11** — open PowerShell and paste:
+
+```powershell
+irm https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/install.ps1 | iex
+```
+
+If you have already downloaded the source, double-click **`Install on Mac.command`**
+or **`Install on Windows.bat`** instead. A Mac may refuse to open a downloaded
+`.command` file the first time, which is why the line above is the easier way.
+
+The game looks best with Chrome, Edge, Brave or Chromium installed, which give it
+a window of its own. Otherwise it opens in your usual browser.
+
+## Run it from source
+
+With **Python 3.11+** and a browser, and no `pip install`:
+
 ```bash
 git clone https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend.git
 cd Python-Coding-Gauntlet-Legend
 python3 run.py
 ```
 
-**Windows** — double-click **`Play on Windows.bat`**, or `py -3 run.py`.
+On Windows, `py -3 run.py` or double-click **`Play on Windows.bat`**.
 
-> Installing Python on Windows? Tick **"Add python.exe to PATH"**.
-
-A window opens on a local server bound to `127.0.0.1` with a per-session token.
-Nothing is sent anywhere. `./scripts/build_app.sh` produces a double-clickable
-macOS `.app`. Quit the game before rebuilding; the script stops if the app is
-running so its interface and backend stay on the same version.
+The game is a local server bound to `127.0.0.1` with a per-session token. Nothing
+is sent anywhere. `./scripts/build_app.sh` builds the macOS app from a checkout;
+add `--install` for the first install with a desktop icon. Quit the game before
+rebuilding: the script stops if the app is running, so its interface and backend
+stay on the same version. The [Installers workflow](.github/workflows/installers.yml)
+runs both installers on real Mac and Windows machines and starts the game from
+the icon they made.
 
 ### Where your save lives
 
@@ -281,9 +344,10 @@ checks; they do not all contain two executable implementations.
 
 ## Credits and licence
 
-Game artwork is **original and rendered procedurally at runtime**. The repository
-also contains exported renderer studies for its public site. No art is copied
-from an existing game. Art direction is in `docs/08-art-direction.md`, the story
+The HD characters, scenes, gear, title and app icon were **generated with
+Higgsfield for this game**, then cut, dressed, lit and animated by the code in
+`web/js/hd2d/` and `scripts/art/`. The classic pixel art is drawn by code at
+runtime. No art is copied from an existing game. Art direction is in `docs/08-art-direction.md`, the story
 in `docs/09-story-bible.md`.
 
 Music is six licence-clear tracks from [Pixabay](https://pixabay.com/music/)

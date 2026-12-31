@@ -4,19 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="gauntlet-version" content="1.1.0">
+<meta name="gauntlet-version" content="1.2.0">
 <title>Python Coding Gauntlet Legend — The code is your attack</title>
-<meta name="description" content="Practice real Python in an original pixel-art RPG. Guided encounters, tests, companions and a sealed timed practical, with a new metal-fantasy art direction. Runs locally with Python 3.11+.">
+<meta name="description" content="An HD-2D RPG where every turn of a fight is a line of real Python. Click it, type it, or break an enemy spell by filling in its missing code. Free, for Mac and Windows.">
 <meta property="og:title" content="Python Coding Gauntlet Legend">
-<meta property="og:description" content="The code is your attack. A Python learning RPG with original pixel art, metal-fantasy worlds and a separate, unassisted timed practical.">
+<meta property="og:description" content="Every turn of a fight is a line of real Python. A free HD-2D RPG for Mac and Windows.">
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/">
 <meta property="og:url" content="https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/">
-<meta property="og:image" content="https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/assets/gameplay.jpg">
+<meta property="og:image" content="https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/assets/hd-title.jpg">
 <meta property="og:image:type" content="image/jpeg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="800">
-<meta property="og:image:alt" content="Actual Gauntlet gameplay with the battle, Python editor and passing visible trials.">
+<meta property="og:image:width" content="1440">
+<meta property="og:image:height" content="900">
+<meta property="og:image:alt" content="The title screen: an armoured hero on a cliff facing a castle with a violet beam above it.">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
 <link rel="preload" href="assets/fonts/PressStart2P-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <style>
 @font-face{font-family:"Press Start 2P";src:url("assets/fonts/PressStart2P-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
@@ -149,6 +151,32 @@ footer{padding:36px 0 46px}
 .footer-grid{display:flex;justify-content:space-between;gap:30px;align-items:start}
 footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
 .footer-links{display:flex;gap:20px;flex-wrap:wrap;font-size:13px}
+.stage{position:relative;background:#0a0b18;overflow:hidden;border-bottom:1px solid var(--line)}
+.stage video,.stage .still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%;image-rendering:auto}
+.stage::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,9,22,.88) 0,rgba(8,9,22,.62) 34%,rgba(8,9,22,0) 62%),linear-gradient(0deg,var(--night) 0,rgba(11,16,26,0) 22%);pointer-events:none}
+.stage .wrap{position:relative;z-index:1}
+.stage .masthead{border-bottom-color:rgba(236,228,211,.16)}
+.stage .nav a{color:var(--bone)}
+.stage .hero{min-height:min(74vh,720px);display:flex;align-items:center;padding:56px 0 84px}
+.stage .hero-copy{max-width:560px;padding:0}
+.stage .hero h1{font-size:clamp(26px,3.7vw,48px);text-shadow:0 3px 0 #2a1b3a}
+.stage .hero .intro{color:#dcd8e4;max-width:38ch}
+.stage .local-note{color:#c6c3d2}
+.app-icon{width:76px;height:76px;image-rendering:auto;margin-bottom:22px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.55))}
+.shot{border:1px solid var(--line);background:var(--steel)}
+.shot img{image-rendering:auto}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}
+.moves{display:grid;grid-template-columns:repeat(3,1fr);gap:0 34px;margin-top:44px}
+.moves div{border-top:1px solid var(--line);padding:20px 0 26px}
+.moves h3{font-size:18px;margin-bottom:8px}.moves p{margin:0;color:var(--muted);font-size:15.5px}
+.get{border:1px solid var(--line);background:var(--steel);padding:28px}
+.get h3{font:15px/1.5 var(--display);color:var(--copper);margin-bottom:16px}
+.get ol{margin:0 0 18px;padding-left:20px;color:var(--muted);font-size:16px}.get li{margin-bottom:8px}
+.get pre{background:var(--night);border:1px solid var(--line);padding:16px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--bone)}
+.get .fine{font-size:14px;color:var(--muted);margin:18px 0 0}
+.get kbd{font:12px var(--code);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:1px 6px;color:var(--bone)}
+@media(max-width:1000px){.moves{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.duo,.moves{grid-template-columns:minmax(0,1fr)}.stage .hero{min-height:0;padding:44px 0 72px}.stage::after{background:linear-gradient(0deg,var(--night) 0,rgba(8,9,22,.72) 50%,rgba(8,9,22,.55) 100%)}.get{padding:20px}}
 @media(max-width:1000px){
   .hero-grid{gap:32px;grid-template-columns:minmax(0,.8fr) minmax(0,1fr)}
   .hero h1{font-size:30px}.hero .intro{font-size:17px}
@@ -177,47 +205,55 @@ footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
+<div class="stage">
+  <video id="title-loop" muted loop playsinline preload="none" poster="assets/hd-title-art.jpg" aria-hidden="true"><source src="assets/title-loop.mp4" type="video/mp4"></video>
 <header class="masthead wrap">
   <a class="wordmark" href="#main" aria-label="Python Coding Gauntlet Legend home">GAUNTLET LEGEND<span>THE ALGORITHM REALMS</span></a>
   <nav class="nav" aria-label="Main navigation">
-    <a href="#practice">How you learn</a><a href="#art">Art &amp; world</a><a href="#install">Run the game</a>
+    <a href="#fight">How a fight works</a><a href="#art">The world</a><a href="#install">Install</a>
     <button class="motion" id="motion-toggle" type="button" aria-pressed="false" hidden>Motion: off</button>
   </nav>
 </header>
-<main id="main">
-  <div class="hero wrap">
-    <div class="hero-grid">
+  <div class="hero wrap" id="main">
       <div class="hero-copy">
-        <p class="eyebrow">An original Python learning RPG</p>
+        <img class="app-icon" src="assets/icon-192.png" width="76" height="76" alt="">
         <h1>The code<br>is your<span>attack.</span></h1>
-        <p class="intro">Explore a world of broken algorithms. Learn the spell, write the Python, and see what your solution can do.</p>
+        <p class="intro">An RPG where every turn of a fight is a line of real Python. Click it, or type it yourself and hit twice as hard.</p>
         <div class="actions">
-          <a class="action" href="#install">Get the game <span aria-hidden="true">↘</span></a>
-          <a class="text-link" href="#practice">See how practice works</a>
+          <a class="action" href="#install">Install for Mac or Windows</a>
+          <a class="text-link" href="#fight">See how a fight works</a>
         </div>
-        <p class="local-note">Python 3.11+ · Runs on your computer<br>This website introduces the game. Play starts locally.</p>
+        <p class="local-note">Free and open source. No account. It plays on your computer, not on this page.</p>
       </div>
-      <figure class="hero-image">
-        <a class="shot-link" href="assets/boss.png" aria-label="Open the battle art study at native resolution">
-          <img src="assets/boss.png" width="256" height="224" fetchpriority="high" alt="Production battle art: an equipped warden facing a transformed dragon in a dark cavern.">
-        </a>
-        <figcaption><strong>A battlefield with room to think.</strong><span>Renderer study · open image ↗</span></figcaption>
-      </figure>
-    </div>
-    <div class="hero-under">
-      <p>REAL PYTHON &nbsp; / &nbsp; ORIGINAL PIXEL ART &nbsp; / &nbsp; A WORLD THAT REMEMBERS</p>
-      <details class="theme">
-        <summary>Listen to the title theme</summary>
-        <audio controls preload="none" src="assets/theme.mp3" aria-label="Title theme: 80s Style Surf Thrash Instrumental by nickpanek">Your browser does not support audio playback.</audio>
-        <p>“80s Style Surf Thrash Instrumental” by nickpanek. <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/blob/main/web/audio/music/CREDITS.md">Music credits</a></p>
-      </details>
-    </div>
   </div>
+</div>
+<main>
+  <section class="chapter" id="fight" style="border-top:0">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>One line of Python.<br>One turn.</h2>
+        <p>The program you are writing is the spell you are casting. Each line you get right lands a blow, and the finished code is run against real tests.</p>
+      </div>
+      <figure class="shot"><a class="shot-link" href="assets/hd-battle.jpg"><img src="assets/hd-battle.jpg" width="1440" height="900" loading="lazy" alt="A battle: the hero and his boar companion face a creature, with the code so far, four possible next lines, and a spell list below."></a><figcaption>Pick the next line, or type it. The code builds up on the left as you fight.</figcaption></figure>
+      <div class="moves">
+        <div><h3>Click it, or type it</h3><p>A clicked line hits for 10. A typed line hits for 20, or 27 if you never open the choices. Typing earns the biggest bonus in the first lessons, when it is hardest.</p></div>
+        <div><h3>Break the enemy’s spell</h3><p>Its magic is Python with a piece missing. Fill the hole before the clock runs out and the spell breaks. Type the answer and it goes back where it came from.</p></div>
+        <div><h3>Write it raw</h3><p>At any point you can take the whole problem into the editor for the largest bonus. The final test is always raw.</p></div>
+        <div><h3>Read the elements</h3><p>Fire and Cold, Poison and Brute, Lightning and Void oppose each other. Cross two of them and they react.</p></div>
+        <div><h3>Bring a friend</h3><p>Twelve companions, each with one battle skill that charges as you land lines.</p></div>
+        <div><h3>Learn from a miss</h3><p>A wrong line tells you what it did: it gives <code>[3, 4, 5]</code>, and it should give <code>[2, 4, 6]</code>.</p></div>
+      </div>
+      <div class="duo">
+        <figure class="shot"><a class="shot-link" href="assets/hd-interrupt.jpg"><img src="assets/hd-interrupt.jpg" width="1440" height="900" loading="lazy" alt="An interrupt: a two-line Python snippet with a missing method name, four options and a countdown."></a><figcaption>An interrupt. The clock can be switched off in the menu.</figcaption></figure>
+        <figure class="shot"><a class="shot-link" href="assets/hd-boss.jpg"><img src="assets/hd-boss.jpg" width="1440" height="900" loading="lazy" alt="The Hash Titan, a brass colossus covered in keyholes, being struck by the hero."></a><figcaption>The Hash Titan. Fourteen bosses, each a ladder of harder questions about one idea.</figcaption></figure>
+      </div>
+    </div>
+  </section>
 
   <section class="chapter" id="practice">
     <div class="wrap">
       <div class="section-head">
-        <div><p class="eyebrow">The practice loop</p><h2>A little guidance.<br>Then your own solution.</h2></div>
+        <div><h2>A little guidance.<br>Then your own solution.</h2></div>
         <p>Begin with small expressions and guided encounters. Build toward complete functions, debugging, data structures and practical problem solving. The RPG gives you places to go; the work happens in Python.</p>
       </div>
       <div class="learning">
@@ -244,48 +280,35 @@ footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
       </div>
       <div class="feature"><h3>A session you can finish</h3><p>Choose a 10, 20 or 40 minute expedition. Steer toward review, a weak skill or fresh material, then pause and resume with your draft. Timed practical rehearsal offers a practice clock while sealed assessment keeps separate rules.</p></div>
       <div class="feature"><h3>Keep the insight</h3><p>Step through your Python on a public example, save a note in your grimoire, and revisit the approach in a changed boss rematch. Repository investigations add file diffs and room for a hypothesis, evidence and a regression check.</p></div>
-      <figure class="practice-shot">
-        <a class="shot-link" href="assets/gameplay.jpg" aria-label="Open the actual Python gameplay screenshot"><img class="gameplay-capture" src="assets/gameplay.jpg" width="1280" height="800" loading="lazy" alt="Actual gameplay: A Name for a Value, the animated battle, Python editor, and two passing visible trials."></a>
-        <figcaption><strong>Write it. Run it. See the result.</strong> Actual gameplay from an isolated demonstration save: a guided variable exercise, the player's Python, and its two passing visible trials. Focus view gives the editor more room when you need it.</figcaption>
-      </figure>
     </div>
   </section>
 
   <section class="chapter" id="art">
     <div class="wrap">
       <div class="section-head">
-        <div><p class="eyebrow">The visual overhaul</p><h2>Steel, starlight<br>and a warm window.</h2></div>
-        <p>The direction draws on the readable silhouettes and theatrical staging of SNES-era RPGs, with the painted atmosphere and bold ink of 1980s animated fantasy. The game's characters and artwork are original.</p>
+        <h2>Seventeen regions,<br>and people in cages.</h2>
+        <p>Villages with lit lamps, weather, and a day that follows your own clock. The people a boss has taken are waiting behind it, and they come home when you win.</p>
       </div>
-      <div class="feature"><h3>Actors with weight</h3><p>The battle hero has six authored combat poses, with equipment attached to the moving figure. Portraits, creature silhouettes and boss phases give encounters their own identity.<span class="pose-list">Ready · Cast · Strike · Guard · Hurt · Victory</span></p></div>
-      <div class="feature"><h3>Places with a past</h3><p>Regional architecture and quieter terrain give towns, paths and landmarks a clearer shape. Rebuilding changes a settlement's appearance as its state develops, from damaged structures to lit windows.</p></div>
-      <div class="feature"><h3>Scenes with a cast</h3><p>Layered mountains, a vaulted index chamber and a village at dawn give the story a stage. The ending frames the people actually present in its script, holds its freeze frame, and returns to a quieter coda.</p></div>
-      <div class="art-spread">
-        <figure class="full">
-          <a class="shot-link" href="assets/overworld.jpg" aria-label="Open the actual overworld screenshot"><img class="gameplay-capture" src="assets/overworld.jpg" width="1280" height="800" loading="lazy" alt="Actual Fields of Syntax gameplay with the hero, companion, paths, monsters and current quest objectives."></a>
-          <figcaption><strong>A road to the next idea.</strong> Actual overworld gameplay from the demonstration save. The quest panel keeps the next lesson, nearby dungeon and open routes visible beside the world.</figcaption>
-        </figure>
-        <figure class="supporting">
-          <a class="shot-link" href="assets/world.png" aria-label="Open the regional architecture study"><img src="assets/world.png" width="480" height="270" loading="lazy" alt="Four regional building families and their reconstruction stages on their own terrain."></a>
-          <figcaption><strong>Places change as you help.</strong> A production tile study of four regional building families, from damaged structures to restored settlements.</figcaption>
-        </figure>
-        <figure class="supporting">
-          <a class="shot-link" href="assets/art-room.png" aria-label="Open the character and creature contact sheet"><img src="assets/art-room.png" width="384" height="256" loading="lazy" alt="Original battle poses, expressive dialogue portraits and creature frames."></a>
-          <figcaption><strong>From a shared art direction.</strong> The art room makes the live renderers inspectable, including poses and regional artwork.</figcaption>
-        </figure>
-        <aside class="art-aside full"><blockquote>The atmosphere belongs to the world.<br>The space belongs to your code.</blockquote><p>Readable type, a local display font, adjustable text and reduced-motion settings keep long practice sessions usable.</p></aside>
-        <figure class="full">
-          <a class="shot-link" href="assets/cinematic.png" aria-label="Open the cinematic demonstration at full size"><img src="assets/cinematic.png" width="480" height="270" loading="lazy" alt="A cinematic art demonstration with layered scenery and characters staged in the frame."></a>
-          <figcaption><strong>A cinematic demonstration.</strong> Gallery scenes use clearly fictional cast and assessment fixtures. They show the art direction; they are not a record of anyone's progress.</figcaption>
-        </figure>
+      <figure class="shot"><a class="shot-link" href="assets/hd-village.jpg"><img src="assets/hd-village.jpg" width="1440" height="900" loading="lazy" alt="A highland village by day with a well, a market stall, lamps, villagers and the hero with his boar."></a><figcaption>Hashmap Highlands by day.</figcaption></figure>
+      <div class="duo">
+        <figure class="shot"><a class="shot-link" href="assets/hd-night.jpg"><img src="assets/hd-night.jpg" width="1440" height="900" loading="lazy" alt="The same village at night, lit by lamps and windows."></a><figcaption>The same street at night.</figcaption></figure>
+        <figure class="shot"><a class="shot-link" href="assets/hd-cages.jpg"><img src="assets/hd-cages.jpg" width="1440" height="900" loading="lazy" alt="Two captives in iron cages lit green, with the Hash Titan looming behind them."></a><figcaption>Before the fight, you see who it is for.</figcaption></figure>
       </div>
-      <p class="research-link"><a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/blob/main/docs/15-reference-research.md">Read the 16-bit RPG and animated-fantasy design research ↗</a></p>
+      <div class="feature" style="margin-top:44px"><h3>What you wear</h3><p>Weapons and armour you equip are the ones you see on the character, in the field and in the fight.</p></div>
+      <div class="feature"><h3>The last room</h3><p>The Last Interpreter waits under the castle. It gives no hints, offers no choices, and starts the clock.</p></div>
+      <figure class="shot"><a class="shot-link" href="assets/hd-interpreter.jpg"><img src="assets/hd-interpreter.jpg" width="1440" height="900" loading="lazy" alt="The Last Interpreter, an enormous crowned cobra in gold jewellery, facing the hero in a dark cathedral."></a><figcaption>The Last Interpreter.</figcaption></figure>
+      <p class="research-link">Every picture on this page is from the running game. Prefer the original pixels? <kbd>F1</kbd> brings them back. <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/blob/main/docs/18-hd2d-and-the-skirmish.md">How the new version is built</a></p>
+      <details class="theme" style="margin-top:26px">
+        <summary>Listen to the title theme</summary>
+        <audio controls preload="none" src="assets/theme.mp3" aria-label="Title theme: 80s Style Surf Thrash Instrumental by nickpanek">Your browser does not support audio playback.</audio>
+        <p>“80s Style Surf Thrash Instrumental” by nickpanek. <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/blob/main/web/audio/music/CREDITS.md">Music credits</a></p>
+      </details>
     </div>
   </section>
 
   <section class="chapter boundary" id="assessment">
     <div class="wrap boundary-grid">
-      <div><p class="eyebrow">Practice &amp; assessment</p><h2>Help you can use.<br>Evidence you can trust.</h2><p class="boundary-copy">A good practice session can include a hint. A sealed assessment asks a different question: <strong>what can you do without it?</strong></p></div>
+      <div><h2>Help you can use.<br>Evidence you can trust.</h2><p class="boundary-copy">A good practice session can include a hint. A sealed assessment asks a different question: <strong>what can you do without it?</strong></p></div>
       <dl>
         <div><dt>During practice</dt><dd>Use guidance, inspect feedback, revisit ideas and experiment with a build. The game records the support used alongside your attempts.</dd></div>
         <div><dt>During assessment</dt><dd>Sealed encounters and the timed practical restrict assistance. A new visual effect, item or companion cannot supply an answer or bypass that boundary.</dd></div>
@@ -298,39 +321,40 @@ footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
   <section class="chapter" id="install">
     <div class="wrap">
       <div class="section-head">
-        <div><p class="eyebrow">Begin on your computer</p><h2>Download the source.<br>Enter the realms.</h2></div>
-        <p>The game starts a local server and opens in your browser. GitHub Pages hosts this introduction and its renderer studies; it does not execute your Python or hold your save.</p>
+        <h2>One line to install.<br>An icon on your desktop.</h2>
+        <p>You do not need Python or anything else first. The installer brings its own private copy, needs no administrator password, and opens the game when it is done.</p>
       </div>
       <div class="install-grid">
-        <div class="install-step">
-          <p class="requirement">REQUIRES PYTHON 3.11+ AND A BROWSER</p>
-          <h3>macOS or Linux</h3>
-          <p>With Python and Git installed, run these commands. The game has no <code>pip install</code> step.</p>
-<pre id="install-commands" tabindex="0" aria-label="Commands to clone and run the game"><code>git clone https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend.git
-cd Python-Coding-Gauntlet-Legend
-python3 run.py</code></pre>
-          <div class="command-bar"><button class="copy" id="copy-commands" type="button" hidden>Copy commands</button><span class="copy-state" id="copy-state" role="status" aria-live="polite"></span></div>
-          <p style="margin-top:22px">On macOS, <code>./scripts/build_app.sh</code> builds a double-clickable app from the checkout. Python is still required.</p>
+        <div class="get" id="get-mac">
+          <h3>Mac</h3>
+          <ol><li>Press <kbd>⌘</kbd> <kbd>Space</kbd>, type <strong>Terminal</strong>, press Return.</li><li>Paste this line and press Return.</li></ol>
+<pre id="cmd-mac" tabindex="0" aria-label="Install command for Mac">curl -fsSL https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/install.sh | bash</pre>
+          <div class="command-bar"><button class="copy" type="button" data-copy="cmd-mac" hidden>Copy</button><span class="copy-state" role="status" aria-live="polite"></span></div>
+          <p class="fine">Your Mac may ask whether Terminal can use the Desktop folder. That is for the icon. To remove the game, drag it to the Trash.</p>
         </div>
-        <div class="install-step">
-          <p class="requirement">SOURCE DOWNLOAD · NO ACCOUNT REQUIRED TO PLAY</p>
-          <h3>Windows or a ZIP download</h3>
-          <p><a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/archive/refs/heads/main.zip">Download the source ZIP</a> and extract it. On Windows, double-click <code>Play on Windows.bat</code>, or run <code>py -3 run.py</code> from the extracted folder.</p>
-          <p>Installing Python on Windows? Enable “Add python.exe to PATH” in the installer.</p>
-          <div class="actions"><a class="action secondary" href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend">Open the repository ↗</a></div>
-          <p style="margin-top:22px"><a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend#run-it">Read the setup instructions</a></p>
+        <div class="get" id="get-windows">
+          <h3>Windows 10 or 11</h3>
+          <ol><li>Press <kbd>⊞ Windows</kbd>, type <strong>PowerShell</strong>, press Enter.</li><li>Paste this line and press Enter.</li></ol>
+<pre id="cmd-win" tabindex="0" aria-label="Install command for Windows">irm https://joseantoniopau.github.io/Python-Coding-Gauntlet-Legend/install.ps1 | iex</pre>
+          <div class="command-bar"><button class="copy" type="button" data-copy="cmd-win" hidden>Copy</button><span class="copy-state" role="status" aria-live="polite"></span></div>
+          <p class="fine">You get a desktop icon and a Start menu entry. The game lives in your own account, in <code>%LOCALAPPDATA%\Programs\GauntletLegend</code>.</p>
         </div>
       </div>
       <div class="install-extra">
-        <p>Once set up, gameplay and grading run locally. For installation diagnostics, run <code>python3 run.py doctor</code>. Your solutions execute in a separate process; the available operating-system protections differ by platform. <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend#running-your-code-safely">Read the execution model</a>.</p>
-        <details><summary>Where the game keeps your save</summary><ul class="save-paths"><li>macOS: <code>~/Library/Application Support/GauntletLegend</code></li><li>Windows: <code>%APPDATA%\GauntletLegend</code></li><li>Linux: <code>~/.local/share/gauntlet-legend</code></li></ul></details>
+        <p>To update, run the same line again. Your save is kept. The game looks best in Chrome, Edge, Brave or Chromium, which give it a window of its own; without one it opens in your usual browser.</p>
+        <p>You can read both scripts before you run them: <a href="install.sh">install.sh</a> and <a href="install.ps1">install.ps1</a>. Every download is checked against a published checksum except the game itself, which comes straight from <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend">the repository</a>.</p>
+        <details><summary>Run it from source, or on Linux</summary><p>With Python 3.11 or newer and Git. There is no <code>pip install</code> step. The Mac line above also works on Linux.</p>
+<pre style="padding:16px;background:var(--steel);border:1px solid var(--line)">git clone https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend.git
+cd Python-Coding-Gauntlet-Legend
+python3 run.py</pre><p style="margin-top:16px">Your solutions run in a separate process, and the protections available differ by operating system. <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend#running-your-code-safely">Read how that works</a>.</p></details>
+        <details><summary>Where the game keeps your save</summary><ul class="save-paths"><li>Mac: <code>~/Library/Application Support/GauntletLegend</code></li><li>Windows: <code>%APPDATA%\GauntletLegend</code></li><li>Linux: <code>~/.local/share/gauntlet-legend</code></li></ul></details>
       </div>
     </div>
   </section>
 </main>
 <footer>
   <div class="wrap footer-grid">
-    <p>Python Coding Gauntlet Legend · v1.1.0 · Original code-drawn artwork. Recorded music and fonts retain their own licenses. Press Start 2P by CodeMan38 is bundled locally under the <a href="assets/fonts/OFL-PressStart2P.txt">SIL Open Font License</a>.</p>
+    <p>Python Coding Gauntlet Legend · v1.2.0 · HD artwork generated with Higgsfield for this game, then cut, dressed and animated by its own renderer. Classic pixel art is drawn in code. Recorded music and fonts retain their own licenses. Press Start 2P by CodeMan38 is bundled locally under the <a href="assets/fonts/OFL-PressStart2P.txt">SIL Open Font License</a>.</p>
     <div class="footer-links"><a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend">Source</a><a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/blob/main/web/audio/music/CREDITS.md">Music credits</a><a href="#main">Back to top ↑</a></div>
   </div>
 </footer>
@@ -350,20 +374,24 @@ python3 run.py</code></pre>
   button.addEventListener('click', () => { explicitChoice = true; setMotion(root.dataset.motion !== 'on'); });
   media.addEventListener('change', event => { if (!explicitChoice) setMotion(!event.matches); });
 
-  const copy = document.getElementById('copy-commands');
-  const status = document.getElementById('copy-state');
-  copy.hidden = false;
-  copy.addEventListener('click', async () => {
-    copy.disabled = true;
-    status.textContent = '';
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
-      await navigator.clipboard.writeText(document.getElementById('install-commands').textContent.trim());
-      status.textContent = 'Commands copied.';
-    } catch {
-      status.textContent = 'Select the commands above and copy them.';
-    } finally { copy.disabled = false; }
-  });
+  // The film only loads for somebody who will watch it.
+  const film = document.getElementById('title-loop');
+  const run = () => { if (root.dataset.motion === 'on') film.play().catch(() => {}); else film.pause(); };
+  new MutationObserver(run).observe(root, { attributes: true, attributeFilter: ['data-motion'] });
+  run();
+
+  for (const copy of document.querySelectorAll('[data-copy]')) {
+    const status = copy.nextElementSibling;
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById(copy.dataset.copy).textContent.trim());
+        status.textContent = 'Copied.';
+      } catch { status.textContent = 'Select the line above and copy it.'; }
+    });
+  }
+  // The one for this computer first.
+  if (/Win/.test(navigator.platform)) document.getElementById('get-mac').before(document.getElementById('get-windows'));
 })();
 </script>
 </body>

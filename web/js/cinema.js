@@ -6,6 +6,8 @@ import { BATTLE_HERO, combatFrame } from './battlehero.js';
 import { kingSprite, indexSphere } from './kingui.js';
 import { bossSprite } from './bosses.js';
 import { petFrame } from './petart.js';
+import { createSceneHD, sceneReady, loadStage } from './hd2d/scene.js';
+import { graphics } from './hd2d/prefs.js';
 
 export const CINEMA_SIZE = Object.freeze({ width: 480, height: 270 });
 export const CAMERA_MOVES = Object.freeze(['HOLD','PUSH_IN','PULL_BACK','TRACK_LEFT','CRANE_UP','WHIP_PAN','LOCK_OFF','FREEZE','AERIAL','CUT']);
@@ -246,6 +248,12 @@ function makeCast(row){
 
 /** All image allocation happens here, outside the playback loop. */
 export function createCinema(scene={},opts={}){
+  // The HD stage paints the same script. If its pictures have not arrived yet
+  // this showing uses the original plates, and the next one will not.
+  if(graphics.hd){
+    if(sceneReady())return createSceneHD(scene,opts,cinematicFrame);
+    loadStage();
+  }
   const stage=canvas(),ctx=stage.getContext('2d');
   const plates={vault:vault(),world:vista(false),dawn:vista(true),town:town()};
   const held=canvas();

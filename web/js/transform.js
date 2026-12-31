@@ -220,6 +220,11 @@ export class Transformation {
     const bodyH = unit * 22;
     const top = ground - bodyH;
 
+    /* The player's own figure, in what he is wearing, when the caller has one:
+     * black against the light until the discharge, himself after it. */
+    if (this.figure && this.figure(ctx, cx, ground, h * 0.42 * (1 + (rev >= 0 ? easeOut(rev) * 0.12 : 0)), {
+      t, dark: disc < 0, up: lift > 0.5, glow: disc < 0 ? 0 : disc < 1 ? 1 : 1 - Math.max(0, rev) * 0.6 })) return;
+
     /* Before the discharge it is a black silhouette with a rim light. After, it
      * is lit from inside — the same pose, a different material. */
     const lit = disc >= 0;

@@ -13,6 +13,9 @@ import { TitleScreen } from './title.js';
 import { Editor, BLANK } from './editor.js';
 import { RepoUI } from './repoui.js';
 import { Overworld } from './overworld.js';
+import { graphics, worldTime, onPrefs } from './hd2d/prefs.js';
+import { warmBackdrop } from './hd2d/battle.js';
+import { resolveBoss } from './bosses.js';
 import { Visualiser, hasViz } from './viz.js';
 import { WorldUI } from './worldui.js';
 import * as partyui from './partyui.js';
@@ -32,11 +35,16 @@ import { Transformation } from './transform.js';
 import * as spellfx from './spellfx.js';
 import * as legendui from './legendui.js';
 import * as finaleui from './finaleui.js';
+import * as stage from './storystage.js';
+import { portraitHD, folkKey } from './hd2d/scene.js';
 import * as tutor from './tutor.js';
 import { formatProse } from './markup.js';
 import * as learningui from './learningui.js';
 import { createDraftWriter } from './drafts.js';
 import * as traceui from './traceui.js';
+import { actorsReady, actor, drawActor, heroPose } from './hd2d/actors.js';
+import { battleWipe } from './hd2d/wipe.js';
+import { SkirmishUI, worthHtml } from './skirmishui.js';
 
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, cls, html) => {
@@ -230,11 +238,21 @@ $('#modal-bg').addEventListener('click', (e) => {
  * exist. */
 const PORTRAIT_STEP_MS = 900;
 
+/* Whose face goes in the box. A boss speaking for itself is that boss; the
+ * portrait kind alone cannot say so, because every taunt is sent as one kind. */
+function speakerKey(kind) {
+  const who = String(G.dialogueFace?.who || ''), foe = G.encounter?.enemy;
+  if (/NULL KING/.test(who)) return 'king/still';
+  if (foe?.boss && who === String(foe.name || '').toUpperCase() && foe.sprite) return `boss/${resolveBoss(foe.sprite)}`;
+  return folkKey('', kind, who);
+}
+
 function paintPortrait(kind, emote, step) {
   const pc = $('#dialogue-portrait');
   if (!pc) return null;
-  let img = null;
-  try { img = sprites.portraitAt(kind || 'scholar', emote || 'neutral', step * PORTRAIT_STEP_MS); }
+  let img = stage.storyReady() ? portraitHD(speakerKey(kind), 192) : null;
+  pc.classList.toggle('hd-face', !!img);
+  if (!img) try { img = sprites.portraitAt(kind || 'scholar', emote || 'neutral', step * PORTRAIT_STEP_MS); }
   catch (e) { img = null; }
   // A face this box has never been able to draw is still better than no box.
   if (!img) { try { img = sprites.portrait(kind || 'scholar'); } catch (e2) { return null; } }
@@ -246,7 +264,7 @@ function paintPortrait(kind, emote, step) {
 function say(who, lines, portraitKind, emote) {
   G.dialogueQueue = Array.isArray(lines) ? lines.slice() : [lines];
   const box = $('#dialogue');
-  G.dialogueFace = { kind: portraitKind || 'scholar', emote: emote || 'neutral', step: 0 };
+  G.dialogueFace = { kind: portraitKind || 'scholar', emote: emote || 'neutral', step: 0, who: String(who || '') };
   paintPortrait(G.dialogueFace.kind, G.dialogueFace.emote, 0);
   $('#dialogue-who').textContent = who;
   box.classList.add('show');
@@ -459,6 +477,10 @@ function show(screen) {
    * every screen change goes through. Idempotent, and free when there are none.
    * The transform goes with them: a shake frozen mid-throw by a screen change
    * leaves the world canvas permanently three pixels to the left. */
+  if (graphics.hd) stage.warmStory().catch(() => {});   // cached after the first ask
+  if (screen === 'battle' && G.screen === 'world' && G.overworld && !(G.state && G.state.settings.reduced_motion)) {
+    const o = G.overworld; try { o.draw(); battleWipe(o.hd && o.hd.active ? o.hd.cv : o.canvas, { boss: !!(G.encounter && G.encounter.enemy && G.encounter.enemy.boss) }); } catch (e) { /* cut */ }
+  }
   if (G.screen !== screen) {
     if(G.screen === 'battle')void drafts.flush();
     audio.stopLoops();
@@ -560,6 +582,23 @@ function fitBattleStage() {
   const sh = screen.clientHeight;
   const sw = screen.clientWidth;
   if (sh < 80 || sw < 80) return;   // not laid out yet
+  /* THE WIDE STAGE. With the HD set the fight is the whole top of the screen
+   * and the problem lies over its right-hand side on glass, so the width the
+   * two used to split is width both of them get. The editor's floor is the same
+   * promise as below, asked for first. */
+  const hdStage = !!(G.fx && G.fx.hdLive) && sw >= 860;
+  screen.classList.toggle('hd-stage', hdStage);
+  if (hdStage && !screen.classList.contains('coding-focus')) {
+    const fighting = screen.dataset.encounterLayout === 'skirmish';
+    const hudN = $('#combat-hud'), hh = hudN && hudN.classList.contains('on') ? hudN.offsetHeight : 0;
+    const h = Math.round(Math.max(210, Math.min(sh * (fighting ? 0.5 : 0.52), sh - (fighting ? 330 : hh + 236))));
+    $('#battle-top').style.height = `${h}px`;
+    stage.style.width = '100%'; stage.style.height = `${h - 3}px`;
+    stage.dataset.focus = String(Math.min(0.62, 1 - Math.max(400, sw * 0.40) / sw));
+    G.fx._resize();
+    return;
+  }
+  delete stage.dataset.focus;
   // A presentation choice only: never recreate the editor or touch the run.
   if (screen.classList.contains('coding-focus')) {
     $('#battle-top').style.height = `${Math.max(120, Math.min(210, sh * .25))}px`;
@@ -757,6 +796,7 @@ async function refresh() {
     if (stamp !== G._heroStamp) {
       G._heroStamp = stamp;
       G.overworld.setEquipment(next.hero);
+      void markWorld();
     }
   }
   paintVitals();
@@ -814,6 +854,7 @@ function loadRegion(regionId, spawn) {
   G.regionElement = null;
   G.state.player.region = region.id;
   G.overworld.load(region, region.tier, spawn);
+  void markWorld();
   G.overworld.solvedNodes = new Set(JSON.parse(
     localStorage.getItem('gauntlet-nodes-' + region.id) || '[]'));
   $('#region-name').textContent = (region.numeral ? `${region.numeral} · ` : '')
@@ -1316,6 +1357,7 @@ function openChest(marker) {
    * hitting its stop, and it is the smallest one in the table. */
   audio.chest(read);
   screenShake(SHAKE.chest);
+  G.overworld?.react('chest', marker);
   if (!read) {
     localStorage.setItem(key, '1');
     audio.sfx('unlock');
@@ -1434,6 +1476,7 @@ function enterBattle(payload) {
   // still leaving the building. One record of where the player is, one place
   // that clears it.
   closeInterior();
+  endSkirmish();
   // An IncantationUI from a previous fight owns #puzzle-host until it is told
   // otherwise, and renderPuzzle is about to want that node.
   destroyIncant();
@@ -1442,6 +1485,7 @@ function enterBattle(payload) {
   // A companion card from the last fight is about to be describing the wrong
   // problem, and the once-per-run sealed notice has to be re-armed.
   partyui.beginEncounter();
+  if (G.lastRoom && payload.interview && payload.enemy) payload.enemy.name = G.lastRoom.who.name;
   G.encounter = payload;
   G.problem = payload.problem;
   G.explainBox = null;
@@ -1549,6 +1593,9 @@ function enterBattle(payload) {
     setEditorMode('code', verb);
     $('#btn-run').style.display = '';
     $('#btn-submit').textContent = verb;
+    // The fight, one line at a time. A draft somebody was already writing goes
+    // back to the editor it was written in.
+    if (payload.skirmish && !recovery && !hasDraft(payload)) mountSkirmish(payload);
   }
 
   // Which region's apex this fight's casts count against. Read off the
@@ -1572,9 +1619,9 @@ function enterBattle(payload) {
   if(recovery)drafts.changed();
   tutor.enterEncounter();
   if (payload.mode !== 'interview') {
-    offerLessons('the_fight', ...(!G.mcq && !G.puzzle ? ['the_code_fight'] : []));
-    if ((G.state.stats.encounters || 0) >= 1) offerLessons('the_trials');
-    if ((G.state.stats.encounters || 0) >= 2) offerLessons('the_tabs');
+    offerLessons('the_fight', ...(!G.skirmish && !G.mcq && !G.puzzle ? ['the_code_fight'] : []));
+    if (!G.skirmish && (G.state.stats.encounters || 0) >= 1) offerLessons('the_trials');
+    if (!G.skirmish && (G.state.stats.encounters || 0) >= 2) offerLessons('the_tabs');
   }
   // AFTER show(), and this is the whole reason the caret was never in the
   // editor: Editor.reset() focuses the textarea, but it runs while
@@ -1605,7 +1652,10 @@ function enterBattle(payload) {
   if (enemy.boss) setTimeout(() => warCry(enemy, { family: cryFamily, power: 1.25 }), 420);
   else warCry(enemy, { family: cryFamily });
 
-  if (enemy.boss && enemy.taunt) {
+  if (G.lastRoom && payload.interview && !payload.interview.index) {
+    audio.sfx('boss');
+    ensureStage().bossIntro({ name: G.lastRoom.who.name, taunt: (G.lastRoom.who.segments || {}).set || '' });
+  } else if (enemy.boss && enemy.taunt) {
     audio.sfx('boss');
     ensureStage().bossIntro({ name: enemy.name, taunt: enemy.taunt,
                               colour: enemy.colour });
@@ -1613,8 +1663,9 @@ function enterBattle(payload) {
     // never after the loss. payload.boss carries it; the seal carries it too.
     const herald = (payload.boss && payload.boss.herald)
       || (G.seal && G.seal.herald) || '';
-    say(enemy.name.toUpperCase(),
-        herald ? [enemy.taunt, herald] : [enemy.taunt], 'interviewer');
+    // The wide stage has just said the taunt in letters a foot high.
+    const said = graphics.hd && stage.storyReady() ? [herald].filter(Boolean) : herald ? [enemy.taunt, herald] : [enemy.taunt];
+    if (said.length) say(enemy.name.toUpperCase(), said, 'interviewer');
     if (sealed.size && G.seal && (G.seal.takes || []).length) {
       toast('THIS ONE TAKES SOMETHING',
         G.seal.takes.map(t => t.name).join(' · ')
@@ -1705,7 +1756,7 @@ function warCry(enemy, { region = '', family = '', power = 1 } = {}) {
 
 function ensureStage() {
   if (G.fx) return G.fx;
-  G.fx = createBattleFX($('#battle-stage'), {});
+  G.fx = createBattleFX($('#battle-stage'), { onHD: () => fitBattleStage() });
   G.fx.setAudio(audio);
   G.fx.setReducedMotion(!!(G.state && G.state.settings.reduced_motion));
   return G.fx;
@@ -1725,12 +1776,20 @@ function setEnemyScene(payload) {
    * from a health fraction again. It also means walking back into a fight
    * three phases deep opens on the right creature instead of a whole one. */
   const fight = (payload.boss || {}).fight || null;
-  const enemy = fight
+  let enemy = fight
     ? { ...payload.enemy, phase: fight.phase, phases: fight.phases,
         art_phase: fight.art_phase }
     : payload.enemy;
+  /* THE LAST INTERPRETER HOLDS THE ROOM FOR THE WHOLE SITTING. It is who the
+   * player walked in to face, so it is who is standing there on every question,
+   * further opened up by each one. The question, its trials and its clock are
+   * untouched: this swaps a figure and a name, on the staged sitting only. */
+  const last = G.lastRoom && payload.interview ? G.lastRoom : null;
+  if (last) enemy = Object.assign({ ...enemy }, { name: last.who.name, sprite: last.who.sprite, boss: true, colour: last.colour || enemy.colour, art_phase: Math.min(5, Math.floor((payload.interview.index || 0) / Math.max(1, payload.interview.total) * 6)) });
+  else if (!payload.interview) G.lastRoom = null;
   fx.setScene({
-    region: (payload.region || {}).palette || 'spring',
+    region: last ? 'void' : (payload.region || {}).palette || 'spring',
+    regionId: last ? last.who.region : (payload.region || {}).id || (payload.encounter || {}).region || currentRegion().id,
     enemy,
     pattern: payload.problem.pattern,
     heroLook: G.state && G.state.hero,
@@ -2320,6 +2379,9 @@ function isClutchClear(result) {
   if ((prob.entry || {}).kind === 'mcq') return false;
   const probes = Number((result.combat || {}).probes_used) || 0;
   const hints = Number((result.combat || {}).hints_used || result.hints_used) || 0;
+  // Nor is typing out a line that was on the screen to be copied.
+  const sk = result.skirmish;
+  if (sk && !sk.raw && !(sk.rows || []).some(r => r.name === 'WITHOUT LOOKING' && r.bonus >= 0.15)) return false;
   return result.rank === 'S' && probes === 0 && hints === 0;
 }
 
@@ -2348,6 +2410,14 @@ function playTransformation(title) {
   window.addEventListener('resize', fit);
 
   const seq = new Transformation();
+  const looks = G.state && G.state.hero, poseKey = (p) => (graphics.hd && actorsReady() ? heroPose(looks || {}, p) : '');
+  seq.figure = (c, x, ground, h, o) => {
+    const key = poseKey(o.up ? 'victory' : 'ready'), a = key && actor(key); if (!a) return false;
+    c.save();
+    if (o.glow) { c.globalCompositeOperation = 'lighter'; const g = c.createRadialGradient(x, ground - h * .5, 0, x, ground - h * .5, h * .9); g.addColorStop(0, `rgba(190,150,255,${.55 * o.glow})`); g.addColorStop(1, 'rgba(120,80,255,0)'); c.fillStyle = g; c.fillRect(x - h, ground - h * 1.5, h * 2, h * 2); c.globalCompositeOperation = 'source-over'; }
+    if (o.dark) c.filter = 'brightness(.09) drop-shadow(-2px 0 0 #b9a6ff)'; else c.filter = `drop-shadow(0 0 ${Math.round(6 + 16 * o.glow)}px #a88aff)`;
+    drawActor(c, key, x, ground + h * .02, h * (a.rel || 1), { time: o.t, life: .5, flash: o.glow > .9 ? .6 : 0 }); c.restore(); return true;
+  };
   return new Promise((resolve) => {
     let last = 0;
     let done = false;
@@ -3037,6 +3107,35 @@ function paintMcq(body) {
   });
 }
 
+/* ---------------------------------------------------------- the skirmish
+ *
+ * A code fight fought a line at a time (gauntlet/skirmish.py). It borrows
+ * #puzzle-host the way an incantation does. The editor is never taken away:
+ * WRITE IT RAW hands the whole problem over, and what is finally graded is the
+ * same code through the same doSubmit either way. */
+function hasDraft(payload) {
+  const d = payload.draft && payload.draft.code, st = payload.skirmish;
+  return !!(d && !(st && st.turn > 0) && d.trim() !== String(payload.problem.starter_code || '').trim());
+}
+function mountSkirmish(payload) {
+  const host = $('#puzzle-host');
+  $('#editor-host').style.display = 'none'; host.style.display = '';
+  for (const id of ['#btn-run', '#btn-submit', '#btn-reset']) $(id).style.display = 'none';
+  setEditorMode('skirmish');
+  if (G.fx) { G.fx.petKey = payload.skirmish.companion ? 'pet/' + (stage.PET[payload.skirmish.companion.id] || payload.skirmish.companion.id) : ''; G.fx.pips = 0; G.fx.setEnemyHp(payload.skirmish.hp, payload.skirmish.hp_max); }
+  G.skirmish = new SkirmishUI(host, payload.skirmish, {
+    stage: () => G.fx, reducedMotion: !!(G.state && G.state.settings.reduced_motion),
+    finish: async (code) => { G.editor.value = code; await doSubmit(); },
+    raw: () => { const v = G.skirmish.v; endSkirmish(); unmountSkirmish(); G.editor.reset(v.sofar || payload.problem.starter_code || ''); focusEditor({ keepSelection: true }); drafts.changed(); fitBattleStage(); },
+  });
+}
+function endSkirmish() { if (G.skirmish) { G.skirmish.destroy(); G.skirmish = null; } if (G.fx) { G.fx.petKey = ''; G.fx.enemyCharge = null; } }
+function unmountSkirmish() {
+  $('#puzzle-host').style.display = 'none'; $('#editor-host').style.display = '';
+  for (const id of ['#btn-run', '#btn-submit', '#btn-reset']) $(id).style.display = '';
+  setEditorMode('code');
+}
+
 function startTimer() {
   clearInterval(G.timer);
   G.timer = setInterval(() => {
@@ -3699,7 +3798,9 @@ async function showResult(result) {
           crit: !!(result.combat && result.combat.crits.length),
         });
       }
-      await G.fx.resolveTrials(trialsFromFeedback(fb, result.combat), {});
+      // A fight already fought blow by blow does not fight itself again: the
+      // finished spell goes off once, and that is the kill.
+      if (!(G.skirmish && result.solved)) await G.fx.resolveTrials(trialsFromFeedback(fb, result.combat), {});
       G.fx.setEnemyHp(Math.max(0, fb.total - fb.passed), fb.total);
       // The wheel's half of the exchange, after the trials and before the
       // close: what the element did to the blow, what the enemy spent its focus
@@ -3736,6 +3837,7 @@ async function showResult(result) {
       } else await G.fx.defeat({ cause: (result.analysis || {}).root_cause });
     } catch (err) { /* the report must appear even if the animation cannot */ }
   }
+  await playAftermath(result);
   // Outside the try: the numbers must land on the strip whether or not the
   // stage managed to animate them. This is the screen a player reads to find
   // out why they are losing, and an exception in a particle effect is not a
@@ -3790,6 +3892,7 @@ async function showResult(result) {
       ${result.next_retest_days ? `<span class="tag">retest in ${result.next_retest_days}d</span>` : ''}
     </div>`;
 
+  html += worthHtml(result.skirmish);
   if (result.analysis && result.analysis.narrative) {
     html += `<h3>WHAT HAPPENED</h3>
       <p>${markdownish(result.analysis.narrative)}</p>`;
@@ -3943,13 +4046,15 @@ async function showResult(result) {
   const afterReport = (then) => {
     if (fall) {
       const scene = fall; fall = null;
-      partyui.showTheFall(scene, { onClose: () => afterReport(then) });
+      story(stage.fallScene(scene, currentRegion().id)).then(() =>
+        partyui.showTheFall(scene, { onClose: () => afterReport(then) }));
       return;
     }
     const row = meetings.shift();
     if (!row) { then(); return; }
     audio.sfx('unlock');
-    partyui.showPetFound(row, { onClose: () => afterReport(then) });
+    story(stage.petScene(row, currentRegion().id)).then(() =>
+      partyui.showPetFound(row, { onClose: () => afterReport(then) }));
   };
   const bind = (id, fn) => { const b = m.querySelector('#' + id); if (b) b.onclick = fn; };
   bind('r-next', () => {
@@ -4112,6 +4217,17 @@ async function searchHere() {
 function playStoryQueue() {
   const entry = (G.storyQueue || []).shift();
   if (!entry) return false;
+  if (['main', 'rival'].includes(entry.kind) && stage.storyReady() && !entry.staged) {
+    // The arc and the rival get the stage. If it cannot open, the same entry
+    // comes straight back round to the dialogue box below.
+    audio.sfx('select');
+    story(stage.beatScene(entry, { mentors: G.world.mentors, here: currentRegion().id })).then((played) => {
+      if (!played) { G.storyQueue.unshift({ ...entry, staged: true }); playStoryQueue(); return; }
+      if (G.storyQueue.length) { playStoryQueue(); return; }
+      const after = G.afterStory; G.afterStory = null; if (after) after();
+    });
+    return true;
+  }
   const speaker = entry.speaker_name || entry.speaker || 'THE SOURCE';
   const portraitKind = entry.portrait
     || (entry.speaker === 'narrator' ? 'oracle'
@@ -4974,6 +5090,7 @@ async function doShrine() {
     return;
   }
   audio.sfx('shrine');
+  if (G.pendingNode?.kind === 'shrine') G.overworld?.react('shrine', G.pendingNode);
   const m = modal(`<h2>MEMORY SHRINE</h2>
     <p style="font-size:16px;color:var(--ink)">${q.question}</p>
     <input id="shrine-answer" class="explain" style="min-height:auto;height:44px"
@@ -5129,6 +5246,46 @@ async function playPhaseTurn(result) {
   } catch (err) { /* the report must appear even if the stage cannot animate */ }
 }
 
+/* THE SCENES THE SERVER WRITES, on the story stage. Each of these resolves at
+ * once when there is no stage to play on, so every caller below reads the same
+ * with classic graphics as it did before there was one. Never in a measured
+ * run: the payloads do not exist there, and this says so a second time. */
+const story = (scene) => (G.state?.run_open || G.encounter?.mode === 'interview' ? Promise.resolve(false)
+  : stage.playStory(scene, { look: G.state?.hero || {}, reducedMotion: !!G.state?.settings?.reduced_motion }).catch(() => false));
+const cagesSeen = new Set();
+/* What the field should already know when it is drawn: which boxes have been
+ * opened, and who has come home to this village. */
+async function markWorld() {
+  const o = G.overworld; if (!o || !o.region) return;
+  for (const m of o.markers) if (m.kind === 'chest') { try { m.opened = !!localStorage.getItem('gauntlet-chest-' + m.id); } catch (e) { /* private mode */ } }
+  if (!(G.state?.cleared_bosses || []).length || G.state.run_open) { o.neighbours = []; return; }
+  const roll = await api.rollCall().catch(() => null); if (o !== G.overworld || !roll) return;
+  o.neighbours = [...(roll.freed || []), ...(roll.released || [])].filter(p => p.home === o.region.id).map(p => p.id);
+}
+
+async function showCages(bossId) {
+  if (cagesSeen.has(bossId)) return;
+  // The pictures may still be on their way. A short wait, then the fight anyway.
+  for (let i = 0; i < 25 && !stage.storyReady(); i++) { if (!i) stage.warmStory(); await new Promise(r => setTimeout(r, 120)); }
+  if (!stage.storyReady()) return;
+  cagesSeen.add(bossId);
+  // Read before the fight is opened, so looking at the cages costs no clock.
+  const roll = await api.rollCall().catch(() => null), room = roll && (roll.chambers || {})[bossId];
+  if (!room || room.freed) return;
+  const boss = (G.world?.bosses || []).find(b => b.id === bossId) || {};
+  await story(stage.cageScene(room, boss.sprite, boss.colour));
+}
+/* What a won fight leaves behind it: the cages open, and sometimes, on the same
+ * evening, the person who had been walking with you is taken. */
+async function playAftermath(result) {
+  const boss = result?.boss || {};
+  if (boss.rescue) { audio.sfx('unlock'); await story(stage.rescueScene(boss.rescue)); }
+  for (const row of boss.escort_scenes || []) {
+    const taker = (G.world?.bosses || []).find(b => b.id === row.boss);
+    await story(stage.takenScene(row, currentRegion().id, taker ? `boss/${resolveBoss(taker.sprite)}` : ''));
+  }
+}
+
 /* Walking back in. `start_boss` serves whatever phase the fight is on, so this
  * is the same call that opened it — the fight is where it was left, including
  * across a reload. */
@@ -5268,6 +5425,7 @@ function showBossList(regionId) {
       }
       closeModal();
       try {
+        await showCages(n.dataset.boss);
         const payload = await api.startBoss(n.dataset.boss);
         if (payload.error) {
           toast('BOSS UNAVAILABLE', payload.message || payload.error, 'red');
@@ -6953,9 +7111,10 @@ function paintSettings() {
         <div class="section-title">ACCESSIBILITY</div>
         ${[['music', 'Audio on'], ['crt', 'CRT scanlines'],
            ['reduced_motion', 'Reduced motion'], ['high_contrast', 'High contrast'],
+           ['spell_timer', 'Clock on enemy spells'],
            ['cues', 'Optional control hints']]
           .map(([k, label]) => `<label class="row" style="margin:8px 0;cursor:pointer">
-            <input type="checkbox" data-setting="${k}" ${s[k] ? 'checked' : ''}>
+            <input type="checkbox" data-setting="${k}" ${(k === 'spell_timer' ? s[k] !== false : s[k]) ? 'checked' : ''}>
             <span>${label}</span></label>`).join('')}
         <div class="section-title">MIXER</div>
         ${[['vol_master', 'Master', s.vol_master],
@@ -6971,6 +7130,11 @@ function paintSettings() {
                     style="flex:0 0 42px;text-align:right">${
                       Math.round((value === undefined ? 0.7 : value) * 100)}%</span>
             </label>`).join('')}
+        <div class="section-title">THE PICTURE</div>
+        ${[['s-graphics', 'Graphics (F1)', graphics.mode, [['auto', 'Automatic'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['classic', 'Classic pixels']]],
+           ['s-hour', 'Time of day', worldTime.mode, [['clock', 'Follows your clock'], ['cycle', 'Moves as you play'], ['noon', 'Always day'], ['dusk', 'Always dusk'], ['night', 'Always night']]]]
+          .map(([id, label, now, rows]) => `<label class="row" style="margin:9px 0"><span style="flex:0 0 120px">${label}</span>
+            <select id="${id}" style="flex:1">${rows.map(([v, l]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}
         <div class="actions">
           <button class="btn small" id="s-test">TEST THE RIG</button>
         </div>
@@ -7009,6 +7173,8 @@ function paintSettings() {
       <div id="history-body" class="small muted">loading…</div>
     </div>`);
 
+  $('#s-graphics').onchange = (e) => graphics.set(e.target.value);
+  $('#s-hour').onchange = (e) => worldTime.set(e.target.value);
   document.querySelectorAll('[data-setting]').forEach(input => {
     const apply = (value) => {
       // The mixer must move the moment the fader does. Waiting on a round trip
@@ -7848,6 +8014,9 @@ async function paintKeyring() {
       audio.sfx('unlock');
       toast((res.trial || {}).name || 'THE LAST ROOM', res.message || '', 'gold');
       paintKeyring();
+      // The arrival, before the desk and before any clock.
+      const roll = await api.rollCall().catch(() => null);
+      await story(stage.portalScene(res, roll));
       openLastRoom(res);
     };
   }
@@ -7898,6 +8067,9 @@ function openLastRoom(room) {
   m.querySelector('#lr-wait').onclick = closeModal;
   m.querySelector('#lr-sit').onclick = async () => {
     closeModal();
+    // Its arrival, in full, BEFORE the clock exists. Then the clock.
+    await story(stage.arrivalScene(examiner, trial.region));
+    G.lastRoom = { who: examiner, colour: trial.colour, said: -1 };
     let r;
     try {
       r = await startMeasured(() => api.startFinalTrial(G.state.player.profile));

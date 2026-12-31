@@ -1,0 +1,39 @@
+# HD-2D and the skirmish
+
+## Files
+
+| File | What it owns |
+|---|---|
+| `gauntlet/skirmish.py` | Turns, options, intents, spells, reactions, companion skills, rewards |
+| `gauntlet/counterspell.py` | The enemy spells with a missing piece, each one executed by its own self check |
+| `gauntlet/engine.py` `skirmish_act` | reveal, strike, cast, pet, rift, seal |
+| `web/js/skirmishui.js` | The panel. It holds no answers, because it is never sent any |
+| `web/js/fx.js` `skirmish(event)` | How each event looks |
+| `web/js/storystage.js` | Cages, rescues, kidnappings, companions, the portal, the last arrival |
+| `web/js/hd2d/` | Renderer, wardrobe (equipped gear), figures, story stage, title |
+| `scripts/art/pack_*.py` | Builds `web/art/hd/` from source sheets |
+
+## Rules that must hold
+
+1. The answer never reaches the page. A line appears after it has landed.
+2. `finalexam.sealed(enc, "SOLUTION")` is the only thing that decides whether a
+   fight has choices. The Timed Practical has none.
+3. `Game.submit` grades the code. The fight can lower the evidence a clear
+   leaves behind, never raise it.
+4. Stamina lost in a fight never goes below one. Being slow is not a death.
+5. With classic graphics, or without WebGL2, everything still plays.
+
+## Numbers to tune
+
+`LINE_HP`, `HIT`, `TYPE_RATE`, `RAW_RATE`, `INK_MARKS`, `SPELLS`, `INTENTS` in
+`skirmish.py`; `WINDOW` in `counterspell.py`; the damage base in
+`engine._skirmish_blow`.
+
+## Art
+
+The HD figures, scenes, gear and objects were generated with Higgsfield for this
+game, then cut and packed by the scripts above. Region apexes, elites, the other
+hero classes and the second body still use the earlier pixel art or the shared
+HD hero.
+
+The app icon is built from `art/icon/cobra.png` by `scripts/art/pack_icon.py`.

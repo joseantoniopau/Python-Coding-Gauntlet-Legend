@@ -602,6 +602,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         or g.state["story"]
                     g.save()
                     return self._json(storymod.session_script(g.state["story"]))
+                if path == "/api/skirmish":
+                    return self._reply(g.skirmish_act(str(body.get("action", "")),
+                                                      body.get("value", ""),
+                                                      "type" if body.get("how") == "type" else "click"))
                 if path == "/api/probe":
                     return self._reply(g.probe(body.get("args", []),
                                                body.get("expected"),

@@ -308,7 +308,13 @@ export function groundShadow(rx, ry, alpha = 0.34, colour = '#0b0a12') {
 }
 
 /* Draw a shadow centred on (cx, cy) in the caller's own coordinate space. */
+/* The HD-2D renderer casts real shadows from the sprite itself, so while it is
+ * collecting sprites the painted ellipse is switched off. */
+let _flatShadows = true;
+export function setFlatShadows(on) { _flatShadows = !!on; }
+
 export function drawGroundShadow(ctx, cx, cy, rx, ry, alpha = 0.34) {
+  if (!_flatShadows) return;
   const img = groundShadow(Math.max(1, Math.round(rx)), Math.max(1, Math.round(ry)), alpha);
   ctx.drawImage(img, Math.round(cx - img.width / 2), Math.round(cy - img.height / 2));
 }

@@ -1,23 +1,34 @@
 #!/bin/bash
 # Assemble the macOS application bundle.
+#
+#   ./scripts/build_app.sh             build it in dist/, and update an installed copy
+#   ./scripts/build_app.sh --install   also install it the first time, with a desktop icon
+#
+# docs/install.sh is the way in for players. It calls this with
+#   GAUNTLET_PYTHON    the interpreter to run the build steps with
+#   GAUNTLET_RUNTIME   a folder of Python to carry inside the app
+#   GAUNTLET_DIST      where to build, instead of dist/
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Python Coding Gauntlet Legend"
-APP="$REPO/dist/$APP_NAME.app"
+PYTHON="${GAUNTLET_PYTHON:-python3}"
+FIRST_INSTALL=""
+[ "${1:-}" = "--install" ] && FIRST_INSTALL=1
+APP="${GAUNTLET_DIST:-$REPO/dist}/$APP_NAME.app"
 INSTALLED="$HOME/Applications/$APP_NAME.app"
 # A loaded backend must never serve files from a replacement bundle.
 # Check before rebuilding dist as well as before changing the installed copy.
-python3 "$REPO/scripts/check_app_closed.py" "$APP" "$INSTALLED"
+"$PYTHON" "$REPO/scripts/check_app_closed.py" "$APP" "$INSTALLED"
 CONTENTS="$APP/Contents"
-APP_VERSION="$(python3 -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["VERSION"])' "$REPO/gauntlet/config.py")"
+APP_VERSION="$("$PYTHON" -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["VERSION"])' "$REPO/gauntlet/config.py")"
 
 echo "==> building $APP_NAME.app"
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
 
 # --- icon ---------------------------------------------------------------
-python3 "$REPO/scripts/make_icon.py" "$CONTENTS/Resources/AppIcon.icns" >/dev/null
+cp "$REPO/web/art/icon/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
 
 # --- payload ------------------------------------------------------------
 # The bundle carries its own copy so moving or deleting the source checkout
@@ -27,6 +38,13 @@ mkdir -p "$CONTENTS/Resources/app"
   --exclude '__pycache__' --exclude '*.pyc' --exclude '.git' \
   --exclude 'dist' --exclude 'runtime' --exclude '.DS_Store' \
   "$REPO/gauntlet" "$REPO/web" "$CONTENTS/Resources/app/"
+
+# --- its own Python -----------------------------------------------------
+# With this the app needs nothing on the machine, and an upgrade to the
+# player's own Python cannot break it.
+if [ -n "${GAUNTLET_RUNTIME:-}" ]; then
+  cp -R "$GAUNTLET_RUNTIME" "$CONTENTS/Resources/python"
+fi
 
 # --- Info.plist ---------------------------------------------------------
 cat > "$CONTENTS/Info.plist" <<PLIST
@@ -47,7 +65,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key>    <true/>
   <key>LSApplicationCategoryType</key>  <string>public.app-category.educational-games</string>
   <key>NSHumanReadableCopyright</key>
-  <string>Original work. No third-party game assets are used.</string>
+  <string>Copyright (c) 2026 Jose Antonio Pau. MIT License.</string>
 </dict>
 </plist>
 PLIST
@@ -89,7 +107,8 @@ pick_python() {
   printf '%s' "$best"
 }
 
-PY="$(pick_python)"
+PY="$HERE/../Resources/python/bin/python3"
+[ -x "$PY" ] || PY="$(pick_python)"
 if [ -z "$PY" ]; then
   note "no Python 3.11 or newer found"
   /usr/bin/osascript -e 'display alert "Python 3.11 or newer required" message "Install a current Python 3 release from python.org/downloads/macos, or run brew install python if you use Homebrew.\n\nThen open the app again." as critical'
@@ -137,7 +156,7 @@ if [ -d "$INSTALLED" ]; then
   BACKUP_DIR="$HOME/Applications/Gauntlet Legend Backups/$(date '+%Y-%m-%d_%H-%M-%S')-$$"
   mkdir -p "$BACKUP_DIR"
   # Recheck after the slow copy, immediately before replacing the installation.
-  if ! python3 "$REPO/scripts/check_app_closed.py" "$APP" "$INSTALLED"; then
+  if ! "$PYTHON" "$REPO/scripts/check_app_closed.py" "$APP" "$INSTALLED"; then
     rm -rf "$STAGING"
     rmdir "$BACKUP_DIR"
     exit 1
@@ -151,7 +170,29 @@ if [ -d "$INSTALLED" ]; then
   rmdir "$STAGING"
   echo "==> installed: $INSTALLED"
   echo "==> previous app preserved: $BACKUP_DIR/$(basename "$APP")"
+elif [ -n "$FIRST_INSTALL" ]; then
+  mkdir -p "$HOME/Applications"
+  cp -R "$APP" "$INSTALLED"
+  echo "==> installed: $INSTALLED"
 else
   echo "==> not installed to ~/Applications (no copy there yet)"
-  echo "    to install:  cp -R \"$APP\" ~/Applications/"
+  echo "    to install, with a desktop icon:  ./scripts/build_app.sh --install"
+fi
+
+# ------------------------------------------------------------ desktop icon
+# A link, so it opens the installed app and is never an old copy of it. Finder
+# shows it with the app's own icon. macOS may ask once whether Terminal may use
+# the Desktop folder; saying no costs only the icon.
+if [ -n "$FIRST_INSTALL" ]; then
+  LINK="$HOME/Desktop/$APP_NAME.app"
+  if [ -L "$LINK" ] || [ ! -e "$LINK" ]; then
+    ln -sfn "$INSTALLED" "$LINK" 2>/dev/null && echo "==> desktop icon: $LINK" \
+      || echo "==> no desktop icon (macOS did not allow it). The app is in ~/Applications."
+  fi
+fi
+# Finder and the Dock keep an old icon until something tells them to look again.
+if [ -d "$INSTALLED" ]; then
+  touch "$INSTALLED"
+  LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  [ -x "$LSREG" ] && "$LSREG" -f "$INSTALLED" >/dev/null 2>&1 || true
 fi
