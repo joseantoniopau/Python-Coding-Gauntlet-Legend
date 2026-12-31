@@ -77,7 +77,8 @@ def main():
              "b=g.skirmish_act('strike','out = []','type');assert b['ok'],b;"
              "w=g.submit(p.canonical_solution);assert w['solved'],w;"
              "open('probe.json','w').write(json.dumps([r.all_passed,r.phase,str(r.error)[:300]]))")
-    env = {**os.environ, "PYTHONPATH": str(app), "GAUNTLET_DATA_DIR": str(Path("probe-data").resolve())}
+    # No cache files: one inside the app would break its signature.
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(app), "GAUNTLET_DATA_DIR": str(Path("probe-data").resolve())}
     subprocess.run([python, "-c", probe], check=True, env=env, timeout=300)
     result = json.loads(Path("probe.json").read_text())
     assert result[0], result
