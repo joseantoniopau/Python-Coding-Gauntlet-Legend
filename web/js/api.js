@@ -49,6 +49,10 @@ const guidance = (path, body) => soft(path, {
   ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
 });
 
+/* The app quits when its window closes. The page holds one line open to it, and
+ * when the page goes, however it goes, the line drops. */
+if (TOKEN && typeof EventSource === 'function') { try { new EventSource(`/api/here?t=${encodeURIComponent(TOKEN)}`); } catch (e) { /* it then closes the old way */ } }
+
 export const api = {
   state: () => call('/api/state'),
   practice: () => soft('/api/practice'),

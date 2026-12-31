@@ -45,6 +45,7 @@
  * after the movement branch has already run. When nothing is being taken,
  * `this.unmaking` is null and every one of those paths is a single null check.
  */
+import { due } from './pace.js';
 import * as tiles from './tiles.js';
 import { Wild } from './wild.js';
 import * as sprites from './sprites.js';
@@ -948,7 +949,7 @@ export class Overworld {
     // floor made a 390px phone crop the map and centre its hero off-screen.
     const w = Math.max(1, Math.floor(rect.width));
     const h = Math.max(1, Math.floor(rect.height));
-    this.canvas.width = w * dpr;
+    this._glass = true; this.canvas.width = w * dpr;
     this.canvas.height = h * dpr;
     this.canvas.style.width = w + 'px';
     this.canvas.style.height = h + 'px';
@@ -982,6 +983,7 @@ export class Overworld {
     let last = performance.now();
     const loop = (now) => {
       if (!this.running) return;
+      if (now > last && !due(now, last)) { this._raf = requestAnimationFrame(loop); return; }
       // rAF stamps a frame with the time the frame STARTED, which can predate
       // the performance.now() taken a moment ago in start(). Without the floor
       // the first dt is negative, this.time goes with it, and every animation
@@ -2894,6 +2896,10 @@ export class Overworld {
     kw.viewW = this.viewW; kw.viewH = this.viewH; kw.scale = this.scale;
     kw.camX = camX; kw.camY = camY; kw.player = this.player;
     this._overlayGuard(camX, camY);
+    // Nothing is on this layer most of the time, and touching it at all makes the
+    // browser send the whole sheet of glass to the screen again.
+    const busy = !!(this.unmaking || this.king || (this.hunt && this.hunt.embodied));
+    if (!busy && !this._glass) return true; this._glass = busy;
     ctx.clearRect(0, 0, this.viewW, this.viewH);
     if (this.unmaking) {
       try { this._unmakingScreenPeak = this.unmaking.drawScreen(ctx, this.viewW, this.viewH); }

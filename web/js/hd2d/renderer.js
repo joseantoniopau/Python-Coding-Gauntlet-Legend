@@ -6,7 +6,7 @@
  * overworld.js paints its original 2D picture instead. F1 swaps between them. */
 import * as S from './shaders.js';
 import { getGL, program, target, msaaTarget, freeTarget, canvasTexture, params, mul, perspective, ortho, lookAt,
-         norm, lerp, clamp, invert } from './gl.js';
+         norm, lerp, clamp, invert, noiseTexture } from './gl.js';
 import { loadEnv, envTexture, FLAT_SH } from './env.js';
 import { Particles, P as FX } from './particles.js';
 import { buildWorld, VERT_FLOATS, WATER_Y } from './world.js';
@@ -18,11 +18,21 @@ import { loadGear, dress } from './wardrobe.js';
 import { Life } from './life.js';
 
 const T = 16, NL = 12, INST = 16;
+/* `px` is how many pixels are really painted, whatever the screen has. The rest
+ * is enlarged by the browser, and on pixel art nobody can tell. */
 export const QUALITY = {
-  low:    { scale: 0.62, msaa: 0, shadow: 1024, reflect: false, dof: false, rays: 4 },
-  medium: { scale: 0.85, msaa: 2, shadow: 1536, reflect: true, dof: true, rays: 3 },
-  high:   { scale: 1.0, msaa: 4, shadow: 2048, reflect: true, dof: true, rays: 2 },
+  low:    { px: 0.6e6, msaa: 0, shadow: 1024, taps: 4, reflect: false, dof: false, rays: 4 },
+  medium: { px: 1.5e6, msaa: 2, shadow: 1536, taps: 6, reflect: true, dof: true, rays: 4 },
+  high:   { px: 3.7e6, msaa: 4, shadow: 2048, taps: 9, reflect: true, dof: true, rays: 3 },
 };
+/* What "Automatic" moves along. It starts in the middle, or where this machine
+ * settled last time, and goes by how long a frame really takes. */
+const LADDER = [
+  { px: 0.35e6, msaa: 0, shadow: 1024, taps: 3, reflect: false, dof: false, rays: 5 }, QUALITY.low,
+  { px: 1.0e6, msaa: 0, shadow: 1024, taps: 5, reflect: true, dof: true, rays: 4 }, QUALITY.medium,
+  { px: 2.4e6, msaa: 2, shadow: 2048, taps: 7, reflect: true, dof: true, rays: 4 },
+];
+const RUNG = 'gauntlet-hd-rung';
 
 export class HD2D {
   static create(over) {
@@ -40,7 +50,8 @@ export class HD2D {
     over.canvas.parentElement.insertBefore(cv, over.canvas);
     this.quality = 'high'; this.auto = true; this.zoom = 1; this.zoomT = 1; this.intro = 0;
     this.cam = null; this.flash = 0; this.transition = 0; this.dust = []; this.dustAt = 0; this.shakeV = 0;
-    this.hourMode = 'clock'; this.hourFixed = null; this.frameMs = 16; this.slow = 0;
+    this.hourMode = 'clock'; this.hourFixed = null; this.settle = 2; this.over20 = 0; this.frames = 0; this.good = 0; this.top = LADDER.length - 1;
+    let k = 2; try { k = Number(localStorage.getItem(RUNG) ?? 2); } catch (e) { /* storage is off */ } this.rung = clamp(Number.isInteger(k) ? k : 2, 0, this.top);
     cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.ready = false; });
     cv.addEventListener('webglcontextrestored', () => { this.lost = false; this._init(); if (this.region) this.load(this.region); });
     this._init();
@@ -54,13 +65,16 @@ export class HD2D {
     this.pr = {
       solid: P(S.SOLID_VS, S.SOLID_FS, 'solid'), bill: P(S.BILL_VS, S.BILL_FS, 'bill'),
       solidSh: P(S.SOLID_SH_VS, S.SOLID_SH_FS, 'solidSh'), billSh: P(S.BILL_SH_VS, S.BILL_SH_FS, 'billSh'),
-      ground: P(S.GROUND_VS, S.SOLID_FS, 'ground'), gloss: P(S.GROUND_VS, S.GLOSS_FS, 'gloss'), cast: P(S.CAST_VS, S.BILL_FS, 'cast'), castSh: P(S.CAST_SH_VS, S.BILL_SH_FS, 'castSh'),
+      ground: P(S.GROUND_VS, S.GROUND_FS, 'ground'), bake: P(S.QUAD_VS, S.BAKE_FS, 'bake'), gloss: P(S.GROUND_VS, S.GLOSS_FS, 'gloss'), cast: P(S.CAST_VS, S.BILL_FS, 'cast'), castSh: P(S.CAST_SH_VS, S.BILL_SH_FS, 'castSh'),
       rays: P(S.QUAD_VS, S.RAYS_FS, 'rays'), rayblur: P(S.QUAD_VS, S.RAYBLUR_FS, 'rayblur'), lum: P(S.QUAD_VS, S.LUM_FS, 'lum'),
       water: P(S.WATER_VS, S.WATER_FS, 'water'), beam: P(S.BEAM_VS, S.BEAM_FS, 'beam'),
       part: P(S.PART_VS, S.PART_FS, 'part'), emit: P(S.EMIT_VS, S.EMIT_FS, 'emit'),
       coc: P(S.QUAD_VS, S.COC_FS, 'coc'), dof: P(S.QUAD_VS, S.DOF_FS, 'dof'), bright: P(S.QUAD_VS, S.BRIGHT_FS, 'bright'),
       down: P(S.QUAD_VS, S.DOWN_FS, 'down'), up: P(S.QUAD_VS, S.UP_FS, 'up'), final: P(S.QUAD_VS, S.FINAL_FS, 'final'),
     };
+    this.noise = noiseTexture(gl); gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.activeTexture(gl.TEXTURE0);
+    for (const q of Object.values(this.pr)) if (q.u.uNoiseT) { gl.useProgram(q.p); gl.uniform1i(q.u.uNoiseT, 10); }
+    this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.asked = []; this.gpuMs = 0;
     this.ubo = gl.createBuffer(); this.frame = new Float32Array(16 * 2 + 9 * 4 + NL * 8 + 16 + 36 + 4);
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferData(gl.UNIFORM_BUFFER, this.frame.byteLength, gl.DYNAMIC_DRAW);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo);
@@ -145,6 +159,7 @@ export class HD2D {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w.W, w.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, w.cls);
       params(gl, gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE);
+      this._bake(); this.settle = 2;
       this.cam = null; this.intro = o.reducedMotion ? 0 : 1; this.motifAt = -1; this.ready = true;
       this._motifs = ['sliding_window_marsh', 'twin_pointer_pass', 'dp_ruins', 'binary_tree_canopy', 'graph_wastes', 'recursive_forest', 'stack_queue_mines', 'complexity_tower'].includes(region.id);
     } catch (e) { this.failed = true; console.warn('HD-2D world failed, using classic graphics:', e); }
@@ -157,11 +172,8 @@ export class HD2D {
 
   _targets() {
     const m = graphics.mode; this.auto = m === 'auto' && this.autoOK !== false; if (m !== 'auto' && QUALITY[m]) this.quality = m;
-    const gl = this.gl, q = QUALITY[this.quality] || QUALITY.high;
-    // Above ~1440p of real pixels the extra resolution is invisible under depth
-    // of field and only costs frame time.
-    const cap = Math.min(1, Math.sqrt(3.7e6 / Math.max(1, this.cssW * this.cssH * this.dpr * this.dpr)));
-    const k = this.dpr * q.scale * cap, w = Math.max(64, Math.round(this.cssW * k)), h = Math.max(64, Math.round(this.cssH * k));
+    const gl = this.gl, q = this.auto ? LADDER[this.rung] : QUALITY[this.quality] || QUALITY.high;
+    const k = Math.min(this.dpr, Math.sqrt(q.px / Math.max(1, this.cssW * this.cssH))), w = Math.max(64, Math.round(this.cssW * k)), h = Math.max(64, Math.round(this.cssH * k));
     if (w === this.w && h === this.h && this.q === q) return;
     for (const t of Object.values(this.tg)) Array.isArray(t) ? t.forEach(x => freeTarget(gl, x)) : freeTarget(gl, t);
     this.w = w; this.h = h; this.q = q; this.cv.width = w; this.cv.height = h;
@@ -239,7 +251,7 @@ export class HD2D {
   _actors(objs) {
     if (this.castTex && this.castV !== castVersion()) this._cast();
     const x = this.sx, out = [], cast = []; const W = this.world;
-    x.clearRect(0, 0, 1024, 512); let cx = 1, cy = 1, row = 0;
+    if (this._sheetUsed) x.clearRect(0, 0, 1024, 512); let cx = 1, cy = 1, row = 0;
     const lift = 1 / Math.cos(this.pitch) * 0.94;
     for (const o of objs) {
       const b = o.hd; if (!b || !o.draw) continue;
@@ -264,9 +276,9 @@ export class HD2D {
         cx / 1024, cy / 512, (cx + w) / 1024, (cy + h) / 512, 1, 1, 1, b.glow || 0);
       cx += w + 2; row = Math.max(row, h);
     }
-    const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.sheetTex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.sheet);
+    // Almost everything has a painting of its own now, and then there is nothing to lift.
+    this._sheetUsed = out.length > 0;
+    if (out.length) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.sheetTex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.sheet); }
     this._fill('actors', new Float32Array(out), INST, true); this._fill('cast', new Float32Array(cast), INST + 4, true);
   }
 
@@ -288,7 +300,7 @@ export class HD2D {
     const sx = this.w / this.cssW;
     put(pts.length, WATER_Y, mirror ? 1 : 0, this.h * 0.145 / this.zoom); put(this.w, this.h, hs.x * sx, this.h - hs.y * sx);
     for (let k = 0; k < NL; k++) { const l = pts[k]; if (l) put(l.x, l.y, l.z, l.r); else put(0, 0, 0, 1); }
-    for (let k = 0; k < NL; k++) { const l = pts[k]; if (l) put(l.v[0], l.v[1], l.v[2], 0); else put(0, 0, 0, 0); }
+    const taps = this.q.taps; for (let k = 0; k < NL; k++) { const l = pts[k]; if (l) put(l.v[0], l.v[1], l.v[2], taps); else put(0, 0, 0, taps); }
     f.set(invert(vp), i); i += 16; f.set(this.sh, i); i += 36; put(this.near, this.far, W.mood.indoor ? 0.75 : 0.85, W.polish);
     const gl = this.gl; gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, f); void W;
   }
@@ -316,14 +328,26 @@ export class HD2D {
   _patch() { const gl = this.gl, g = this.geo.ground; gl.bindVertexArray(g.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, g.verts, g.n); }
 
   _solids(mood) {
-    const gl = this.gl, W = this.world, g = this.geo.solid;
-    for (const p of [this.pr.ground, this.pr.solid]) {
-      gl.useProgram(p.p);
-      this._bind(p, 0, gl.TEXTURE_2D, this.tex.ground, 'uGround'); this._bind(p, 1, gl.TEXTURE_2D, this.tex.cls, 'uClass');
-      this._bind(p, 2, gl.TEXTURE_2D, this.motifTex, 'uMotif'); this._bind(p, 3, gl.TEXTURE_2D_ARRAY, this.mats, 'uMats'); this._shadowTex(p); this._hmap(p);
-      gl.uniform4f(p.u.uMap, W.W, W.H, this._motifs ? 1 : 0, 0.8); gl.uniform1f(p.u.uGlow, lerp(0.12, 1, mood.night));
-      if (p === this.pr.ground) this._patch(); else { gl.bindVertexArray(g.vao); gl.drawArrays(gl.TRIANGLES, 0, g.n); }
-    }
+    const gl = this.gl, W = this.world, g = this.geo.solid, p = this.pr.solid; gl.useProgram(p.p);
+    this._bind(p, 0, gl.TEXTURE_2D, this.tex.ground, 'uGround'); this._bind(p, 1, gl.TEXTURE_2D, this.tex.cls, 'uClass');
+    this._bind(p, 2, gl.TEXTURE_2D, this.motifTex, 'uMotif'); this._bind(p, 3, gl.TEXTURE_2D_ARRAY, this.mats, 'uMats'); this._shadowTex(p); this._hmap(p);
+    gl.uniform4f(p.u.uMap, W.W, W.H, this._motifs ? 1 : 0, 0.8); gl.uniform1f(p.u.uGlow, lerp(0.12, 1, mood.night)); gl.bindVertexArray(g.vao); gl.drawArrays(gl.TRIANGLES, 0, g.n);
+  }
+  /* Last of the opaque things, so whatever stands on it has already said which
+   * of its pixels nobody will see. */
+  _ground() {
+    const gl = this.gl, W = this.world, p = this.pr.ground; gl.useProgram(p.p); this._bind(p, 0, gl.TEXTURE_2D, this.tex.bakeA, 'uBakeA'); this._bind(p, 1, gl.TEXTURE_2D, this.tex.bakeB, 'uBakeB');
+    this._bind(p, 2, gl.TEXTURE_2D, this.motifTex, 'uMotif'); this._shadowTex(p); this._hmap(p); gl.uniform4f(p.u.uMap, W.W, W.H, this._motifs ? 1 : 0, 0.8); this._patch();
+  }
+  /* The region's floor, painted once. See BAKE_FS. */
+  _bake() {
+    const gl = this.gl, W = this.world, r = W.hmap.rect, light = graphics.mode === 'low' || (graphics.mode === 'auto' && this.rung < 2);
+    const k = Math.min(light ? 36 : 64, gl.getParameter(gl.MAX_TEXTURE_SIZE) / Math.max(r[2], r[3]), 6144 / Math.max(r[2], r[3])), w = Math.floor(r[2] * k), h = Math.floor(r[3] * k), fb = gl.createFramebuffer(), levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
+    gl.activeTexture(gl.TEXTURE0); for (const n of ['bakeA', 'bakeB']) { if (this.tex[n]) gl.deleteTexture(this.tex[n]); const t = this.tex[n] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h); params(gl, gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE); if (gl.aniso) gl.texParameterf(gl.TEXTURE_2D, gl.aniso.TEXTURE_MAX_ANISOTROPY_EXT, light ? 2 : 4); }
+    gl.bindTexture(gl.TEXTURE_2D, null); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex.bakeA, 0); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, this.tex.bakeB, 0); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    const p = this.pr.bake; gl.useProgram(p.p); this._bind(p, 0, gl.TEXTURE_2D, this.tex.ground, 'uGround'); this._bind(p, 1, gl.TEXTURE_2D, this.tex.cls, 'uClass'); this._bind(p, 3, gl.TEXTURE_2D_ARRAY, this.mats, 'uMats'); this._hmap(p); gl.uniform4f(p.u.uMap, W.W, W.H, 0, 0.8);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.viewport(0, 0, w, h); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb);
+    gl.activeTexture(gl.TEXTURE0); for (const n of ['bakeA', 'bakeB']) { gl.bindTexture(gl.TEXTURE_2D, this.tex[n]); gl.generateMipmap(gl.TEXTURE_2D); }
   }
   _bills(see) {
     const gl = this.gl, p = this.pr.bill; gl.useProgram(p.p); this._shadowTex(p);
@@ -342,7 +366,7 @@ export class HD2D {
   update(dt) { this.dt = dt; }
 
   render() {
-    const gl = this.gl, o = this.over, dt = this.dt || 0.016, t0 = performance.now();
+    const gl = this.gl, o = this.over, dt = this.dt || 0.016; this._ask();
     this._targets(); this.time = (this.time || 0) + (o.reducedMotion ? 0 : dt); const time = this.time;
     const W = this.world; this._camera(dt);
     const hour = this.hour(o.time), mood = this.mood = moodAt(W.biome, hour, o.sky);
@@ -375,7 +399,7 @@ export class HD2D {
     const sky = mood.fogCol;
     const main = this.tg.ms || this.tg.scene; gl.bindFramebuffer(gl.FRAMEBUFFER, main.fb); gl.viewport(0, 0, this.w, this.h);
     gl.clearColor(sky[0], sky[1], sky[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    this._solids(mood); this._bills(1);
+    this._solids(mood); this._bills(1); this._ground();
 
     // The opaque picture is finished. Copy it, so what follows can look at it.
     const copy = (from, to) => { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.fb); gl.blitFramebuffer(0, 0, this.w, this.h, 0, 0, this.w, this.h, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST); };
@@ -402,7 +426,8 @@ export class HD2D {
     gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
 
     this._post(mood, dt);
-    this._govern(performance.now() - t0, dt);
+    if (this.asking) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.asked.push(this.asking); this.asking = null; }
+    this._govern();
   }
 
   _post(mood, dt) {
@@ -429,12 +454,26 @@ export class HD2D {
     });
   }
 
-  /* Step quality down when a machine cannot keep up, once per rung, and only
-   * when the player has left it on automatic. */
-  _govern(ms, dt) {
-    void ms; this.frameMs = lerp(this.frameMs, dt * 1000, 0.04); if (!this.auto) return;
-    this.slow = this.frameMs > 25 ? this.slow + dt : Math.max(0, this.slow - dt * 2);
-    if (this.slow > 4 && this.quality !== 'low') { this.quality = this.quality === 'high' ? 'medium' : 'low'; this.slow = 0; this.frameMs = 16; if (this.onQuality) this.onQuality(this.quality); }
+  /* How long the graphics card itself took, where the browser will say. */
+  _ask() {
+    const gl = this.gl, T = this.timer; if (!T || !this.auto) return;
+    if (this.asked.length && gl.getQueryParameter(this.asked[0], gl.QUERY_RESULT_AVAILABLE)) { const q = this.asked.shift(); if (!gl.getParameter(T.GPU_DISJOINT_EXT)) { const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; this.gpuMs = this.gpuMs ? lerp(this.gpuMs, ms, 0.15) : ms; } gl.deleteQuery(q); }
+    if (this.asked.length < 2) { this.asking = gl.createQuery(); gl.beginQuery(T.TIME_ELAPSED_EXT, this.asking); }
   }
+
+  /* Automatic quality. Down within a second when frames run long, by two rungs
+   * when they run very long. Up only when there is clearly room, and never back
+   * to a rung that has already failed. What it settles on is remembered. */
+  _govern() {
+    // By the wall clock: a machine drawing three frames a second needs help sooner, not later.
+    const now = performance.now(), ms = now - (this.govAt || now); this.govAt = now; if (!this.auto || ms > 3000) return;
+    if (this.settle > 0) { this.settle -= ms / 1000; this.winAt = now; return; }
+    this.frames++; if (ms > 20.5) this.over20++; if (ms > 34) this.over34 = (this.over34 || 0) + 1;
+    if (this.frames < 45 && !(now - this.winAt > 1200 && this.frames > 2)) return; this.winAt = now; const late = this.over20 / this.frames, very = (this.over34 || 0) / this.frames; this.frames = this.over20 = this.over34 = 0;
+    if ((late > 0.4 || this.gpuMs > 14) && this.rung > 0) { this.top = Math.max(0, this.rung - 1); this._step(very > 0.5 ? -2 : -1); return; }
+    this.good = late < 0.08 ? this.good + 1 : 0;
+    if (this.rung < this.top && (this.gpuMs ? this.gpuMs < 6 && this.good >= 4 : this.good >= 14)) this._step(1);
+  }
+  _step(n) { this.rung = clamp(this.rung + n, 0, LADDER.length - 1); this.settle = 0.6; this.good = 0; this.gpuMs = 0; try { localStorage.setItem(RUNG, String(this.rung)); } catch (e) { /* storage is off */ } }
 }
 export { norm };

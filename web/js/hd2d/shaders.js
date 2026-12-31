@@ -13,9 +13,11 @@ precision highp sampler2DShadow;
 const NOISE = `
 float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
 vec2 hash22(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
-float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x),mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x),f.y); }
-float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*vnoise(p); p=p*2.03+17.1; a*=.5; } return s; }
+// Smooth noise is looked up in a small tiling picture (gl.js noiseTexture): red
+// is four octaves, green is one. Working it out per pixel was a third of a frame.
+uniform highp sampler2D uNoiseT;
+float vnoise(vec2 p){ return textureLod(uNoiseT,p*.015625,0.).g; }
+float fbm(vec2 p){ return textureLod(uNoiseT,p*.015625,0.).r*.9375; }
 `;
 
 const FRAME = `
@@ -56,13 +58,13 @@ float shadowAt(vec3 P, vec3 N){
   vec4 q = uLightVP*vec4(P+N*.05,1.); vec3 s=q.xyz*.5+.5;
   if(s.x<.01||s.y<.01||s.x>.99||s.y>.99||s.z>1.) return 1.;
   float z=s.z-.0012, an=6.2831*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584)))); mat2 R=mat2(cos(an),sin(an),-sin(an),cos(an));
-  float b=0.,n=0.; for(int i=0;i<12;i+=2){ float d=textureLod(uShadowZ,s.xy+R*PD[i]*.0065,0.).r; if(d<z-.0006){ b+=d; n+=1.; } }
+  int tn=int(uLCol[0].w); float b=0.,n=0.; for(int i=0;i<12;i+=3){ float d=textureLod(uShadowZ,s.xy+R*PD[i]*.0065,0.).r; if(d<z-.0006){ b+=d; n+=1.; } }
   if(n<.5) return 1.;
-  float w=clamp((z-b/n)*.20,.0006,.0060), r=0.; for(int i=0;i<12;i++) r+=texture(uShadow,vec3(s.xy+R*PD[i]*w,z)); r/=12.;
+  float w=clamp((z-b/n)*.20,.0006,.0060), r=0.; for(int i=0;i<12;i++){ if(i>=tn) break; r+=texture(uShadow,vec3(s.xy+R*PD[i]*w,z)); } r/=float(tn);
   vec2 e=smoothstep(vec2(.5),vec2(.42),abs(s.xy-.5));
   return mix(1.,r,uSunDir.w*e.x*e.y);
 }
-float cloudAt(vec3 P){
+float cloudAt(vec3 P){ if(uSunCol.w<.01) return 1.;
   float c=fbm(P.xz*.075+vec2(uTime*.022,uTime*.009));
   return 1.-uSunCol.w*smoothstep(.42,.66,c);
 }
@@ -78,7 +80,7 @@ vec3 pointLights(vec3 P, vec3 N, float wrap){
 }
 vec3 shade(vec3 albedo, vec3 N, vec3 P, float wrap){
   float nl=clamp((dot(N,uSunDir.xyz)+wrap)/(1.+wrap),0.,1.);
-  vec3 sun=uSunCol.rgb*nl*shadowAt(P,N)*cloudAt(P);
+  vec3 sun=nl>0.?uSunCol.rgb*nl*shadowAt(P,N)*cloudAt(P):vec3(0.);
   vec3 amb=mix(uBounce.rgb,uSky.rgb,N.y*.5+.5)*mix(vec3(1.),envDiffuse(N),uCam.z);
   return albedo*(sun+amb+pointLights(P,N,wrap));
 }
@@ -86,8 +88,8 @@ vec3 shade(vec3 albedo, vec3 N, vec3 P, float wrap){
  * the sun and every lamp, light that soaks through leaves and thin cloth. */
 float ggx(float nh,float r){ float a=r*r, d=nh*nh*(a*a-1.)+1.; return a*a/(3.1416*d*d+1e-5); }
 vec3 pbr(vec3 al, vec3 N, vec3 P, float wrap, float rough, float f0, float ao, float sss){
-  vec3 V=normalize(uEye.xyz-P), L=uSunDir.xyz; float sh=shadowAt(P,N)*cloudAt(P);
-  float nl=clamp((dot(N,L)+wrap)/(1.+wrap),0.,1.), nv=max(dot(N,V),.05);
+  vec3 V=normalize(uEye.xyz-P), L=uSunDir.xyz;
+  float nl=clamp((dot(N,L)+wrap)/(1.+wrap),0.,1.), nv=max(dot(N,V),.05), sh=nl>0.||sss>0.?shadowAt(P,N)*cloudAt(P):0.;
   vec3 H=normalize(L+V); float fr=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
   vec3 sun=uSunCol.rgb*sh, spec=sun*min(ggx(max(dot(N,H),0.),rough),14.)*fr*nl/(4.*nv*max(nl,.2)+.2)*.9;
   vec3 amb=mix(uBounce.rgb,uSky.rgb,N.y*.5+.5)*mix(vec3(1.),envDiffuse(N),uCam.z)*ao;
@@ -214,6 +216,45 @@ void main(){
   o=vec4(fogged(c,vP),1.);
 }`;
 
+/* THE GROUND, PAINTED ONCE. The relief, the blending of turf, dirt, stone and
+ * sand, the detiling and the bump are the same every frame, and they were half
+ * the cost of one: some twenty reads and seven layers of noise at every pixel.
+ * BAKE_FS paints them into two pictures of the whole region when it loads, and
+ * GROUND_FS lights those. Only what changes is worked out live. */
+export const BAKE_FS = HEAD + NOISE + TERRAIN + `
+in vec2 vUV; uniform sampler2D uGround, uClass; uniform mediump sampler2DArray uMats; uniform vec4 uMap;
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oB;
+float wS(vec4 k){ return k.b>.5?2.:k.g>.5?1.:0.; }
+vec3 detail(vec2 uv,float l){ return texture(uMats,vec3(uv,l)).rgb; }
+void main(){
+  vec2 P=uHRect.xy+vUV*uHRect.zw, m=P/uMap.xy, cm=clamp(m,.002,.998); float y=textureLod(uHeight,vUV,0.).r;
+  vec4 k=texture(uClass,cm); vec3 crisp=textureLod(uGround,cm,0.).rgb, soft=textureLod(uGround,cm,2.6).rgb;
+  float inside=step(0.,m.x)*step(0.,m.y)*step(m.x,1.)*step(m.y,1.); if(inside<.5) crisp=soft;
+  vec2 uv=P*.25, pv=vec2(0.,1.19)*.010; for(int i=0;i<3;i++){ float hh=dot(detail(uv,wS(k)),vec3(.333)); uv+=pv*(hh-.5)*.7; }
+  float dt=smoothstep(.38,.62,vnoise(P*.31+5.)); mat2 rt=mat2(.80,.60,-.60,.80); vec2 u2=rt*uv*.83+.37;
+  vec3 g=mix(detail(uv,0.),detail(u2,0.),dt), p=mix(detail(uv,1.),detail(u2,1.),dt), s=detail(uv,2.), d=mix(detail(uv,3.),detail(u2,3.),dt);
+  float n=vnoise(P*2.3)*.5+.25, wp=smoothstep(.35,.65,k.g+(n-.5)*.35), ws=smoothstep(.35,.65,k.b+(n-.5)*.3), wd=smoothstep(.35,.65,k.a+(n-.5)*.35);
+  vec3 t=mix(mix(mix(g,p,wp),s,ws),d,wd), base=mix(soft,crisp,.3); float bl=dot(base,vec3(.3,.6,.1)); base=mix(base,mix(vec3(bl),base,.62)*.86,wp);
+  vec3 a=base*mix(vec3(1.),t*2.,uMap.w); a*=.84+.32*fbm(P*.35); a=mix(a,a*vec3(1.10,1.02,.80),smoothstep(.45,.75,fbm(P*.11+9.))*.55*(1.-ws));
+  float e=.012, h0=dot(t,vec3(.333));
+  float hx=dot(mix(mix(detail(uv+vec2(e,0),0.),detail(uv+vec2(e,0),1.),wp),detail(uv+vec2(e,0),2.),ws),vec3(.333));
+  float hz=dot(mix(mix(detail(uv+vec2(0,e),0.),detail(uv+vec2(0,e),1.),wp),detail(uv+vec2(0,e),2.),ws),vec3(.333));
+  vec3 N=normalize(terrainN(P)+vec3(h0-hx,0.,h0-hz)*2.2*uMap.w); float hw=hollow(P); a*=1.+hw*.6;
+  float ao=clamp(1.+hw*1.4+(h0-.5)*.9,.35,1.15), rough=mix(.92,.62,ws)-.12*(h0-.4), damp=smoothstep(.12,-.08,y)*step(.02,k.r+.02);
+  rough=mix(rough,.3,damp*.7); a=mix(a,mix(a,vec3(.36,.33,.24)*(.6+.8*h0),.75),smoothstep(.25,.7,k.r)); a*=1.-.45*smoothstep(-.02,-.3,y);
+  oA=vec4(sqrt(clamp(a,0.,1.)),1.); oB=vec4(N.xz*.5+.5,ao*.8,rough);
+}`;
+export const GROUND_FS = HEAD + FRAME + NOISE + LIGHT + TERRAIN + `
+in vec3 vP; uniform sampler2D uBakeA, uBakeB, uMotif; uniform vec4 uMap; out vec4 o;
+void main(){
+  vec2 u=huv(vP.xz); vec4 A=texture(uBakeA,u), B=texture(uBakeB,u); vec3 a=A.rgb*A.rgb, em=vec3(0.); vec2 q=B.xy*2.-1.;
+  vec3 N=vec3(q.x,sqrt(max(.05,1.-dot(q,q))),q.y); float ao=B.z*1.25, rough=mix(B.w,.3,uSky.w*.75);
+  if(uMap.z>.5){ vec2 m=vP.xz/uMap.xy; if(all(greaterThan(m,vec2(0.)))&&all(lessThan(m,vec2(1.)))){ vec4 g=texture(uMotif,m); em=g.rgb*g.a*1.6; } }
+  if(uSky.w>.01) a*=1.-.35*uSky.w-.3*uSky.w*smoothstep(.56,.70,fbm(vP.xz*.7+3.)-hollow(vP.xz)*.5);
+  if(uBounce.w>.01) a=mix(a,vec3(.86,.9,1.),uBounce.w*smoothstep(.3,.62,fbm(vP.xz*.9)+.12));
+  o=vec4(fogged(pbr(a,N,vP,.10,rough,mix(.035,.06,uSky.w),ao,0.)+em,vP),1.);
+}`;
+
 /* ---- pixel-art billboards: trees, grass, creatures, people ---- */
 const BILL_ATTR = `
 layout(location=0) in vec2 aQ;
@@ -310,7 +351,7 @@ void main(){
   vec2 q=clamp(vUV+dir,min(vRect.xy,vRect.zw)+.25/ts,max(vRect.xy,vRect.zw)-.25/ts);
   float edge=1.-step(.5,texture(uTex,q).a);
   vec3 c=pbr(a,N,vP,.55,.72,.035,.55+.45*smoothstep(0.,.35,vQ.y),uSee>.5?.75:.16);
-  c+=a*edge*(uSunCol.rgb*.55*shadowAt(vP,vec3(0,1,0))+pointLights(vP,vec3(0,.6,.8),1.)*.5);
+  if(edge>.5) c+=a*(uSunCol.rgb*.55*shadowAt(vP,vec3(0,1,0))+pointLights(vP,vec3(0,.6,.8),1.)*.5);
   c*=mix(.62,1.,smoothstep(0.,.22,vQ.y));
   c=mix(c,vec3(.86,.9,1.)*(uSky.rgb+uSunCol.rgb*.5),uBounce.w*edge*.8);
   // Emissive map, derived: only the hot, saturated pixels of a glowing thing glow.
@@ -429,7 +470,7 @@ void main(){
   float d=texture(uDepth,vUV).r; vec4 w=uInvVP*vec4(vec3(vUV,d)*2.-1.,1.); vec3 P=w.xyz/w.w;
   vec3 v=P-uEye.xyz; float L=length(v); v/=L; vec3 s=vec3(0.);
   if(uRay.x>.001){
-    float t0=max(0.,L-17.), n=22., dt=(L-t0)/n, j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float a=0.;
+    float t0=max(0.,L-17.), n=14., dt=(L-t0)/n, j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float a=0.;
     for(float i=0.;i<n;i++){ vec3 q=uEye.xyz+v*(t0+(i+j)*dt); vec4 c=uLightVP*vec4(q,1.); vec3 u=c.xyz*.5+.5;
       float lit=(u.x<0.||u.y<0.||u.x>1.||u.y>1.)?1.:texture(uShadow,vec3(u.xy,u.z-.0015));
       float den=exp(-max(q.y,0.)*.34)*(.45+1.1*vnoise(q.xz*.55+vec2(uTime*.12,q.y*.6+uTime*.05))); a+=lit*den*dt; }
@@ -538,7 +579,7 @@ out vec4 o; void main(){
   vec3 s=texture(uSrc,vUV).rgb; o=vec4(min(s,vec3(12.)),c*uDof.w); }`;
 export const DOF_FS = HEAD + `in vec2 vUV; uniform sampler2D uSrc; uniform vec2 uTexel; out vec4 o;
 void main(){ vec4 c0=texture(uSrc,vUV); vec3 s=c0.rgb; float w=1.; float mx=abs(c0.a);
-  for(int i=1;i<30;i++){ float a=float(i)*2.39996, r=sqrt(float(i)/30.)*9.;
+  for(int i=1;i<19;i++){ float a=float(i)*2.39996, r=sqrt(float(i)/19.)*9.;
     vec4 t=texture(uSrc,vUV+vec2(cos(a),sin(a))*r*uTexel); float reach=abs(t.a)*9.;
     // In-focus pixels never bleed outward: that is what keeps the hero crisp.
     float k=smoothstep(r-1.5,r+.5,t.a<0.?reach:min(reach,max(abs(c0.a),0.)*9.+.6));

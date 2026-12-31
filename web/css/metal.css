@@ -989,7 +989,6 @@ textarea.explain:focus {
   background:
     radial-gradient(90% 70% at 50% 45%, rgba(20,4,8,.55) 0%, rgba(0,0,0,.90) 70%),
     rgba(0,0,0,.88);
-  backdrop-filter: blur(1.5px) saturate(.7);
 }
 .modal {
   box-shadow:
@@ -1399,7 +1398,7 @@ body.hd2d #world-canvas-wrap::after { display: none; }   /* the renderer has its
 #screen-battle.hd-stage #battle-brief {
   position: relative; z-index: 3; flex: 0 0 auto; width: max(400px, 40%); margin: 14px 16px 14px auto; padding: 16px 22px;
   border: 1px solid rgba(222,188,122,.34); border-radius: 3px;
-  background: linear-gradient(180deg, rgba(10,13,24,.86), rgba(8,10,18,.80)); backdrop-filter: blur(9px) saturate(1.1);
+  background: linear-gradient(180deg, rgba(10,13,24,.93), rgba(8,10,18,.90));
   box-shadow: 0 12px 34px rgba(0,0,0,.5), inset 0 0 0 1px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,240,205,.12);
 }
 body.high-contrast #screen-battle.hd-stage #battle-brief { background: #05060a; backdrop-filter: none; }

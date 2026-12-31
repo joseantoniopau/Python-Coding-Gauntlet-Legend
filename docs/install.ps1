@@ -24,9 +24,25 @@ function Install-GauntletLegend {
     function Say($text) { Write-Host '==> ' -ForegroundColor Yellow -NoNewline; Write-Host $text }
 
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'The game needs 64-bit Windows.' }
-    $running = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
-        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) })
-    if ($running.Count) { throw 'The game is running. Close its window, then run this again.' }
+    function Get-Game {
+        @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
+            Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) })
+    }
+    $running = @(Get-Game)
+    if ($running.Count) {
+        Say 'The game is open. Closing it to update; your progress is saved.'
+        foreach ($game in $running) {
+            # Close its window as a person would. The game goes when the window does.
+            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($game.ProcessId)" | ForEach-Object {
+                $window = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+                if ($window) { [void]$window.CloseMainWindow() }
+            }
+        }
+        for ($i = 0; $i -lt 20 -and @(Get-Game).Count; $i++) { Start-Sleep -Milliseconds 500 }
+        foreach ($game in @(Get-Game)) { Stop-Process -Id $game.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 500
+        if (@(Get-Game).Count) { throw 'The game would not close. Close its window, then run this again.' }
+    }
 
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     Say "Installing $name"

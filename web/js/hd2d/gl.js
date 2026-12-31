@@ -104,6 +104,17 @@ export function canvasTexture(gl, src, { srgb = true, mips = false, mag, wrap } 
   return t;
 }
 
+/* Value noise as a tiling picture: 64 units across, eight texels to a unit. */
+export function noiseTexture(gl) {
+  const N = 512, d = new Uint8Array(N * N * 2), h = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967295; };
+  const layer = (cells, seed) => { const g = new Float32Array(cells * cells), o = new Float32Array(N * N), s = N / cells; for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) g[y * cells + x] = h(x + seed * 131, y + seed * 57);
+    for (let y = 0; y < N; y++) { const fy = y / s, j = Math.floor(fy); let v = fy - j; v = v * v * (3 - 2 * v); const r0 = j % cells * cells, r1 = (j + 1) % cells * cells; for (let x = 0; x < N; x++) { const fx = x / s, i = Math.floor(fx); let u = fx - i; u = u * u * (3 - 2 * u); const i1 = (i + 1) % cells; o[y * N + x] = (g[r0 + i] * (1 - u) + g[r0 + i1] * u) * (1 - v) + (g[r1 + i] * (1 - u) + g[r1 + i1] * u) * v; } } return o; };
+  const a = layer(64, 1), b = layer(128, 2), c = layer(256, 3), e = layer(512, 4);
+  for (let i = 0; i < N * N; i++) { d[i * 2] = 255 * (a[i] * .5 + b[i] * .25 + c[i] * .125 + e[i] * .0625) / .9375; d[i * 2 + 1] = 255 * a[i]; }
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, N, N, 0, gl.RG, gl.UNSIGNED_BYTE, d); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  params(gl, gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR, gl.REPEAT); return t;
+}
+
 /* ---- column-major 4x4 ---- */
 export function mul(a, b, o = new Float32Array(16)) {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {

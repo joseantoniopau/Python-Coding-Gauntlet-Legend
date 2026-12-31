@@ -17,9 +17,12 @@ FIRST_INSTALL=""
 [ "${1:-}" = "--install" ] && FIRST_INSTALL=1
 APP="${GAUNTLET_DIST:-$REPO/dist}/$APP_NAME.app"
 INSTALLED="$HOME/Applications/$APP_NAME.app"
+# The installer closes a running game itself. A build by hand only refuses.
+ASK=""
+[ -n "$FIRST_INSTALL" ] && ASK="--quit"
 # A loaded backend must never serve files from a replacement bundle.
 # Check before rebuilding dist as well as before changing the installed copy.
-"$PYTHON" "$REPO/scripts/check_app_closed.py" "$APP" "$INSTALLED"
+"$PYTHON" "$REPO/scripts/check_app_closed.py" $ASK "$APP" "$INSTALLED"
 CONTENTS="$APP/Contents"
 APP_VERSION="$("$PYTHON" -c 'import runpy,sys; print(runpy.run_path(sys.argv[1])["VERSION"])' "$REPO/gauntlet/config.py")"
 
@@ -156,7 +159,7 @@ if [ -d "$INSTALLED" ]; then
   BACKUP_DIR="$HOME/Applications/Gauntlet Legend Backups/$(date '+%Y-%m-%d_%H-%M-%S')-$$"
   mkdir -p "$BACKUP_DIR"
   # Recheck after the slow copy, immediately before replacing the installation.
-  if ! "$PYTHON" "$REPO/scripts/check_app_closed.py" "$APP" "$INSTALLED"; then
+  if ! "$PYTHON" "$REPO/scripts/check_app_closed.py" $ASK "$APP" "$INSTALLED"; then
     rm -rf "$STAGING"
     rmdir "$BACKUP_DIR"
     exit 1

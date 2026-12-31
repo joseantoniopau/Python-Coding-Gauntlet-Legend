@@ -3,7 +3,7 @@ name: Installers
 # desktop icon, start the game from what was installed, and solve one problem.
 on:
   push:
-    paths: ["docs/install.*", "scripts/build_app.sh", "scripts/ci/**", "gauntlet/launcher.py", "gauntlet/sandbox.py", ".github/workflows/installers.yml"]
+    paths: ["docs/install.*", "scripts/build_app.sh", "scripts/check_app_closed.py", "scripts/ci/**", "gauntlet/launcher.py", "gauntlet/sandbox.py", ".github/workflows/installers.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +34,10 @@ jobs:
           Get-Content docs\install.ps1 -Raw | Invoke-Expression
       - name: The desktop icon starts a working game
         run: python scripts/ci/check_install.py
+        shell: bash
+      - name: It updates while the game is open
+        if: runner.os != 'Linux'
+        run: python scripts/ci/check_update.py
         shell: bash
 
   # The exact lines printed on the site, run the way a player runs them.

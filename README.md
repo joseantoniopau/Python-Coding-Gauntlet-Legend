@@ -92,7 +92,7 @@ classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
   broken bridge, hidden path or sealed way in every region that opens to one
   line of Python.
 
-**New in 1.4.**
+**New in 1.4.** (1.4.1 draws the same picture for a fraction of the work.)
 
 ![Kestrel strikes](docs/assets/hd-kestrel.jpg)
 

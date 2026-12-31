@@ -12,6 +12,7 @@ import secrets
 import socket
 import socketserver
 import threading
+import time
 import traceback
 import urllib.parse
 from dataclasses import asdict
@@ -34,6 +35,28 @@ from . import shop
 from .engine import Game
 
 TOKEN = secrets.token_urlsafe(24)
+
+# WHO IS LOOKING. Each page holds a line open for as long as it lives, so the app can tell that its window has gone. On a Mac nothing else can: closing
+# the last window leaves Chrome itself running, and the game used to run on behind
+# it, unseen, until an update refused to replace it.
+PAGES: set = set()
+_SEEN = {"any": False, "at": 0.0, "loading": -1e9}
+
+
+def page(page_id: str, here: bool) -> None:
+    (PAGES.add if here else PAGES.discard)(str(page_id)[:64])
+    if here:
+        _SEEN.update(any=True, loading=-1e9)
+
+
+def alone_for() -> float:
+    """Seconds since the last page left and the last request came. A page that
+    has been served and has not said hello yet is on its way, for up to two
+    minutes: a reload on a slow machine must never look like somebody leaving."""
+    now = time.monotonic()
+    if PAGES or not _SEEN["any"] or now - _SEEN["loading"] < 120:
+        return 0.0
+    return now - _SEEN["at"]
 _LOCK = threading.RLock()
 # A save export is the biggest honest body, and it is measured in
 # hundreds of kilobytes. Past this we are being fed, not asked.
@@ -311,8 +334,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -- routes ------------------------------------------------------------
     def do_GET(self):  # noqa: N802
+        _SEEN["at"] = time.monotonic()
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == "/api/here":
+            return self._here(urllib.parse.parse_qs(parsed.query).get("t", [""])[0])
         if path.startswith("/api/"):
             if not self._guard():
                 return
@@ -322,7 +348,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):  # noqa: N802
         return self.do_GET()
 
+    def _here(self, token: str) -> None:
+        """One page's open line. It carries nothing; it is only ever there or not."""
+        origin = self.headers.get("Origin")
+        if token != TOKEN or (origin and not origin.startswith("http://127.0.0.1")):
+            return self._json({"error": "bad token"}, 403)
+        name = f"{id(self)}"
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        page(name, True)
+        try:
+            while True:
+                self.wfile.write(b": here\n\n")
+                self.wfile.flush()
+                time.sleep(2)
+        except OSError:
+            pass
+        finally:
+            page(name, False)
+            _SEEN["at"] = time.monotonic()
+
     def do_POST(self):  # noqa: N802
+        _SEEN["at"] = time.monotonic()
         parsed = urllib.parse.urlparse(self.path)
         if not parsed.path.startswith("/api/"):
             return self._json({"error": "not found"}, 404)
@@ -337,6 +387,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # -- static ------------------------------------------------------------
     def _static(self, path: str):
         if path in ("/", "/index.html"):
+            _SEEN["loading"] = time.monotonic()
             html = (config.WEB_ROOT / "index.html").read_text(encoding="utf-8")
             # a distinctive placeholder: the obvious name collides with the
             # `window.__GAUNTLET_TOKEN__` identifier on the same line

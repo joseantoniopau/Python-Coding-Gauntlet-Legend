@@ -4,8 +4,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
+import time
 
 
 def launcher_pids(processes: str) -> list[int]:
@@ -49,15 +51,35 @@ def running_bundles(bundles: list[Path]) -> list[int]:
     return active
 
 
+def quit_game(bundles: list[Path], wait: float = 15.0) -> list[int]:
+    """Ask a running game to close, the way logging out would, and wait for it.
+    Progress is saved as it is made. Returns whatever is still running."""
+    active = running_bundles(bundles)
+    if active:
+        print("==> The game is open. Closing it to update; your progress is saved.")
+    for pid in active:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    end = time.monotonic() + wait
+    while active and time.monotonic() < end:
+        time.sleep(0.5)
+        active = running_bundles(bundles)
+    return active
+
+
 def main(argv: list[str]) -> int:
+    ask = "--quit" in argv
+    bundles = [Path(path) for path in argv if path != "--quit"]
     try:
-        active = running_bundles([Path(path) for path in argv])
+        active = quit_game(bundles) if ask else running_bundles(bundles)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Cannot safely check app state: {exc}", file=sys.stderr)
         return 1
     if active:
-        print("Gauntlet Legend is running. Quit its game window, then run the "
-              "build again. The installed app was not replaced.", file=sys.stderr)
+        print("Gauntlet Legend is running. Click its window, press Command-Q, then "
+              "run this again. The installed app was not replaced.", file=sys.stderr)
         return 1
     return 0
 

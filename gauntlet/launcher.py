@@ -96,6 +96,21 @@ def _give_output_a_home() -> None:
         sys.stderr = sys.stderr or log
 
 
+def window_closed(opened: float, gone: float | None, now: float, alone: float, pages: bool) -> bool:
+    """Has the player closed the game? `gone` is when the browser we started
+    ended, if it has. On Windows and Linux that is the window closing. On a Mac
+    the browser outlives its windows, so the page saying goodbye is the only sign."""
+    if alone >= 15:
+        return True
+    if gone is None:
+        return False
+    if gone - opened >= 10:
+        return True
+    # It ended at once: it passed the page to a browser that was already open.
+    # Give that page time to appear, and then go by the page.
+    return not pages and now - gone >= 30
+
+
 def main() -> int:
     _give_output_a_home()
     from . import server
@@ -141,13 +156,15 @@ def main() -> int:
             except (ValueError, OSError):
                 pass  # not the main thread, or unsupported on this platform
 
+    watched = os.environ.get("GAUNTLET_NO_WINDOW") != "1"
+    opened, gone = time.monotonic(), None
     try:
-        if window is not None:
-            window.wait()          # quit when the app window is closed
-            stop()
-        else:
-            while not stopping["flag"]:
-                time.sleep(0.5)
+        while not stopping["flag"]:
+            time.sleep(0.5)
+            if window is not None and gone is None and window.poll() is not None:
+                gone = time.monotonic()
+            if watched and window_closed(opened, gone, time.monotonic(), server.alone_for(), bool(server.PAGES)):
+                stop()
     except KeyboardInterrupt:
         stop()
     return 0

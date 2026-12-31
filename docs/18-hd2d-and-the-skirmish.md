@@ -56,6 +56,23 @@ and `gear-<class>.webp` has that class's set (`2`), legend (`3`) and other body
 (`b`, and `2m`/`3m` where the face shows). `scripts/art/pack_gear.py` builds all
 of them from sheets painted over the same eighteen poses.
 
+## Speed
+
+- The ground is painted once per region (`BAKE_FS`, `HD2D._bake`) and only lit
+  per frame. Smooth noise is a lookup (`noiseTexture`), not arithmetic.
+- Opaque order is walls, figures, then ground, so hidden ground costs nothing.
+- `LADDER` is what "Automatic" moves along; `px` is the number of pixels really
+  painted. `_govern` goes by frame time and, where the browser offers it, by the
+  graphics card's own clock. The rung is kept in `localStorage`.
+- `pace.js` holds every loop to about sixty frames a second.
+- Never put `backdrop-filter` over a canvas that is moving.
+
+## Closing
+
+The page holds `/api/here` open. The launcher quits when the last such line has
+dropped, because on a Mac closing the window does not end Chrome. The
+installer asks a running game to quit and then updates it.
+
 ## Numbers to tune
 
 `REGION_LEVEL`, `RANKS` in `adventure.py`; `WEAK`, `LIMITS` in `skirmish.py`;

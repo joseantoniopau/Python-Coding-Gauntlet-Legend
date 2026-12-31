@@ -14,6 +14,7 @@
  * Nothing in here supplies an answer. Spell animations are keyed to the spell
  * the player already paid focus for; they render the cast, never its contents.
  */
+import { due } from './pace.js';
 import { BattleStageHD } from './hd2d/battle.js';
 import { loadActors, actorsReady, actor, drawActor, heroPose as hdHeroPose } from './hd2d/actors.js';
 import { flair } from './hd2d/wardrobe.js';
@@ -2375,8 +2376,11 @@ export class BattleFX {
     const ch = Math.max(48, Math.round(rect.height));
     this.canvas.style.width = cw + 'px';
     this.canvas.style.height = ch + 'px';
-    this.canvas.width = Math.round(cw * dpr);
-    this.canvas.height = Math.round(ch * dpr);
+    // The HD fight sends this whole canvas to the graphics card every frame, so
+    // it is as large as the picture needs and no larger.
+    const fine = this.hdLive ? Math.min(dpr, Math.sqrt((graphics.mode === 'high' ? 3.2e6 : graphics.mode === 'low' ? 0.7e6 : 1.5e6) / (cw * ch))) : dpr;
+    this.canvas.width = Math.round(cw * fine);
+    this.canvas.height = Math.round(ch * fine);
     // Whole-number scale only. A fractional scale is what makes pixel art soft.
     //
     // THE SCALE IS FITTED TO THE SAFE AREA, NOT TO THE RASTER. The host box is
@@ -2428,7 +2432,7 @@ export class BattleFX {
   _frame(now) {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this._frame);
-    if (!this.last) this.last = now;
+    if (!this.last) this.last = now; else if (now > this.last && !due(now, this.last)) return;
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now; this._dt = dt;
     this.clock += dt;
