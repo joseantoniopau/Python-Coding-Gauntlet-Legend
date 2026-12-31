@@ -154,6 +154,7 @@ footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
 .stage{position:relative;background:#0a0b18;overflow:hidden;border-bottom:1px solid var(--line)}
 .stage video,.stage .still{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%;image-rendering:auto}
 .stage::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,9,22,.88) 0,rgba(8,9,22,.62) 34%,rgba(8,9,22,0) 62%),linear-gradient(0deg,var(--night) 0,rgba(11,16,26,0) 22%);pointer-events:none}
+@media(min-width:1001px){.stage video{left:29%;width:82%}.stage::after{background:linear-gradient(90deg,#0a0b18 0,#0a0b18 29%,rgba(10,11,24,.5) 38%,rgba(10,11,24,0) 52%),linear-gradient(180deg,rgba(8,9,22,.78) 0,rgba(8,9,22,0) 20%),linear-gradient(0deg,var(--night) 0,rgba(11,16,26,0) 22%)}}
 .stage .wrap{position:relative;z-index:1}
 .stage .masthead{border-bottom-color:rgba(236,228,211,.16)}
 .stage .nav a{color:var(--bone)}
@@ -171,7 +172,7 @@ footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
 .moves h3{font-size:18px;margin-bottom:8px}.moves p{margin:0;color:var(--muted);font-size:15.5px}
 .get{border:1px solid var(--line);background:var(--steel);padding:28px}
 .get h3{font:15px/1.5 var(--display);color:var(--copper);margin-bottom:16px}
-.get ol{margin:0 0 18px;padding-left:20px;color:var(--muted);font-size:16px}.get li{margin-bottom:8px}
+.get ol{margin:0 0 18px;padding-left:20px;color:var(--muted);font-size:16px}.get li{margin-bottom:8px}.get code{overflow-wrap:anywhere}
 .get pre{background:var(--night);border:1px solid var(--line);padding:16px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--bone)}
 .get .fine{font-size:14px;color:var(--muted);margin:18px 0 0}
 .get kbd{font:12px var(--code);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:1px 6px;color:var(--bone)}
@@ -289,14 +290,14 @@ footer p{max-width:65ch;color:var(--muted);font-size:12px;margin:0}
         <h2>Seventeen regions,<br>and people in cages.</h2>
         <p>Villages with lit lamps, weather, and a day that follows your own clock. The people a boss has taken are waiting behind it, and they come home when you win.</p>
       </div>
-      <figure class="shot"><a class="shot-link" href="assets/hd-village.jpg"><img src="assets/hd-village.jpg" width="1440" height="900" loading="lazy" alt="A highland village by day with a well, a market stall, lamps, villagers and the hero with his boar."></a><figcaption>Hashmap Highlands by day.</figcaption></figure>
+      <figure class="shot"><a class="shot-link" href="assets/hd-village.jpg"><img src="assets/hd-village.jpg" width="900" height="562" loading="lazy" alt="A highland village by day with a well, a market stall, lamps, villagers and the hero with his boar."></a><figcaption>Hashmap Highlands by day.</figcaption></figure>
       <div class="duo">
-        <figure class="shot"><a class="shot-link" href="assets/hd-night.jpg"><img src="assets/hd-night.jpg" width="1440" height="900" loading="lazy" alt="The same village at night, lit by lamps and windows."></a><figcaption>The same street at night.</figcaption></figure>
-        <figure class="shot"><a class="shot-link" href="assets/hd-cages.jpg"><img src="assets/hd-cages.jpg" width="1440" height="900" loading="lazy" alt="Two captives in iron cages lit green, with the Hash Titan looming behind them."></a><figcaption>Before the fight, you see who it is for.</figcaption></figure>
+        <figure class="shot"><a class="shot-link" href="assets/hd-night.jpg"><img src="assets/hd-night.jpg" width="900" height="562" loading="lazy" alt="The same village at night, lit by lamps and windows."></a><figcaption>The same street at night.</figcaption></figure>
+        <figure class="shot"><a class="shot-link" href="assets/hd-cages.jpg"><img src="assets/hd-cages.jpg" width="1440" height="810" loading="lazy" alt="Two captives in iron cages lit green, with the Hash Titan looming behind them."></a><figcaption>Before the fight, you see who it is for.</figcaption></figure>
       </div>
       <div class="feature" style="margin-top:44px"><h3>What you wear</h3><p>Weapons and armour you equip are the ones you see on the character, in the field and in the fight.</p></div>
       <div class="feature"><h3>The last room</h3><p>The Last Interpreter waits under the castle. It gives no hints, offers no choices, and starts the clock.</p></div>
-      <figure class="shot"><a class="shot-link" href="assets/hd-interpreter.jpg"><img src="assets/hd-interpreter.jpg" width="1440" height="900" loading="lazy" alt="The Last Interpreter, an enormous crowned cobra in gold jewellery, facing the hero in a dark cathedral."></a><figcaption>The Last Interpreter.</figcaption></figure>
+      <figure class="shot"><a class="shot-link" href="assets/hd-interpreter.jpg"><img src="assets/hd-interpreter.jpg" width="1440" height="810" loading="lazy" alt="The Last Interpreter, an enormous crowned cobra in gold jewellery, facing the hero in a dark cathedral."></a><figcaption>The Last Interpreter.</figcaption></figure>
       <p class="research-link">Every picture on this page is from the running game. Prefer the original pixels? <kbd>F1</kbd> brings them back. <a href="https://github.com/joseantoniopau/Python-Coding-Gauntlet-Legend/blob/main/docs/18-hd2d-and-the-skirmish.md">How the new version is built</a></p>
       <details class="theme" style="margin-top:26px">
         <summary>Listen to the title theme</summary>
