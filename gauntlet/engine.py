@@ -1160,18 +1160,19 @@ class Game:
         """
         suspended = bool(self._sealed_in_interview())
         fx = {} if suspended else self.effects(include_temp=False)
+        # A forged blade carries its rank, so the bag shows the blade in your hand.
+        card = lambda i: _forge_item_dict(i.id) if i.id in forge.RUNG_BY_ID else i.to_dict()
         equipped = {}
         seed = self._save_seed()
         for slot, item_id in self.state["equipped"].items():
             item = _item(item_id, save_seed=seed)
             if item:
-                equipped[slot] = item.to_dict()
+                equipped[slot] = card(item)
         owned, worn_ids = [], set(self.state["equipped"].values())
         for item_id in self.state["inventory"]:
             item = _item(item_id, save_seed=seed)
             if item:
-                owned.append({**item.to_dict(),
-                              "equipped": item.id in worn_ids})
+                owned.append({**card(item), "equipped": item.id in worn_ids})
         consumables = [
             {"id": key, "count": count, **items.CONSUMABLES[key]}
             for key, count in self.state["consumables"].items()

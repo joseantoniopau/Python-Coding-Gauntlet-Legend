@@ -92,6 +92,17 @@ classic pixels, and so does any machine without WebGL2. Hold SHIFT to run.
   broken bridge, hidden path or sealed way in every region that opens to one
   line of Python.
 
+**New in 1.5: what you wear is what you see.**
+
+![The same hero in different helms, coats, gloves, boots and weapons](docs/assets/hd-worn.jpg)
+
+- **Every helm, coat, glove, boot, shield and weapon has its own look** on your
+  character, on the map and in a fight. No two share a picture.
+- **Your hero stays your hero.** Armour goes on over your own class, so a found
+  helmet never swaps your face for somebody else's.
+- **Class weapons change at all nine forge ranks.**
+- **Blades face the enemy.** The Berserker's axe was being held backwards.
+
 **New in 1.4.** (1.4.1 draws the same picture for a fraction of the work.)
 
 ![Kestrel strikes](docs/assets/hd-kestrel.jpg)

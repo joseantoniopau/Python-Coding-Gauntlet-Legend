@@ -427,6 +427,29 @@ class TestTheMusicPlays(unittest.TestCase):
 
 
 class TestEveryClassIsPainted(unittest.TestCase):
+    def test_nothing_you_can_equip_borrows_another_picture(self):
+        """Every helm, coat, glove, boot, weapon and shield is its own painting."""
+        import json
+        from gauntlet import classes, forge, items
+        hd = Path(__file__).resolve().parents[1] / "web" / "art" / "hd"
+        gear = json.loads((hd / "gear.json").read_text())
+        worn = json.loads((hd / "gear-worn.json").read_text())
+        sets = {piece for five in classes.SET_PIECES.values() for piece in five}
+        self.assertEqual(set(worn), set(gear["poses"]))
+        for item in items.CATALOGUE:
+            if item.slot in ("head", "chest", "hands", "feet") and item.id not in sets:
+                for pose, pieces in worn.items():
+                    self.assertIn(item.id, pieces, f"{item.id} is not drawn in {pose}")
+            elif item.slot in ("weapon", "offhand"):
+                self.assertIn("u_" + item.id, gear["things"], item.id)
+        for blade in forge.BLADES:
+            for tier in range(forge.MIN_TIER, forge.MAX_TIER + 1):
+                self.assertIn(f"f_{blade.id}_{tier}", gear["things"])
+        spots = [tuple(t["r"]) for t in gear["things"].values()]
+        self.assertEqual(len(spots), len(set(spots)))
+        for pieces in worn.values():
+            self.assertEqual(len(pieces), len({tuple(r[:2]) for r in pieces.values()}))
+
     def test_each_class_has_its_own_armour_and_both_bodies_on_every_pose(self):
         import json
         from pathlib import Path

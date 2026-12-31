@@ -113,6 +113,42 @@ def cell(im, cols, rows, i):
 SIX = {"analyst": "base", "berserker": "berserker", "archivist": "archivist", "warden": "warden", "artificer": "artificer", "seer": "seer"}
 MORE = {(c, t): f"{f}{t}" for c, f in SIX.items() for t in ("2", "3", "b", "2m", "3m")}
 wear = {c: [] for c in SIX}
+
+# EVERY PIECE THAT IS NOT A CLASS SET, painted on a green practice mannequin in the
+# same eighteen poses and keyed off it, so it is worn OVER whoever puts it on and
+# nobody changes face with their helmet. One painting carries up to four items.
+WORN = {
+    "testsmith": dict(head="testsmith_monocle", body="training_vest", hands="testsmith_gloves", boots="testsmith_boots"),
+    "chrono": dict(head="chrono_crown", body="chrono_chest", boots="chrono_boots"),
+    "archivist": dict(head="archivist_hood", body="archivist_robe", hands="archivist_gloves", boots="worn_boots"),
+    "nullbane": dict(head="nullbane_helm", body="nullbane_plate", hands="nullbane_grips", boots="nullbane_greaves"),
+    "vernacular": dict(head="vernacular_hood", body="vernacular_tunic", hands="vernacular_wraps", boots="vernacular_sandals"),
+    "pathfinder": dict(head="pathfinder_cowl", body="pathfinder_coat", hands="pathfinder_grips", boots="pathfinder_boots"),
+    "memoist": dict(head="memoist_visor", body="memoist_mail", hands="memoist_cuffs", boots="memoist_treads"),
+    "silent": dict(head="silent_crown", body="struck_label", hands="forgekeepers_grips", boots="rematch_spurs"),
+    "spore": dict(head="ward_poison", body="ward_fire", boots="cinder_greaves"),
+    "storm": dict(head="ward_lightning", body="ward_cold", boots="earthed_sabatons"),
+    "field": dict(head="warden_helm", body="field_plate", boots="marching_boots"),
+    "study": dict(head="long_study_hood", body="wanderers_cloak", hands="scribes_gloves", boots="lanternshoes"),
+    "wick": dict(head="frozen_wick", body="topmost_plate", boots="crampons"),
+    "tine": dict(head="lit_tine", body="unsalvaged_plate", boots="wayfarers"),
+    "last": dict(body="armorers_last_plate", boots="skate_irons"),
+    "marsh": dict(boots="marsh_waders"),
+}
+HIGH = {"nullbane": .695, "tine": .69, "pathfinder": .722, "marsh": .60, "wick": .71, "spore": .71, "storm": .71}   # where tall boots start
+worn = []
+
+
+def unpaint(q, d):
+    """Take the green (and any speck it leaves) out of a painting."""
+    r, g, b = (q[..., i].astype(int) for i in range(3))
+    a = ~((g > r * 1.12 + 6) & (g > b * 1.22 + 6))
+    lab, n = ndimage.label(a, np.ones((3, 3)))
+    size = ndimage.sum(a, lab, range(n + 1))
+    a &= size[lab] > d
+    q = q.copy()
+    q[..., 3] = np.where(a, 255, 0)
+    return q
 figs, poses = [], {}
 jobs = [("battle", 3, 2, list(BATTLE.items()), None)]
 jobs += [("walk", 4, 3, [(f"{f}/{i}", p) for f in ("down", "left", "up") for i, p in enumerate(WALK[f])], None)]
@@ -169,6 +205,42 @@ for sheet, cols, rows, items, _ in jobs:
                     b = box(a)
                     wear[c].append(((name, t, part), p2.crop(b), (b[0] - round(pad * k), b[1] - round(pad * k))))
 
+        for suit, own in WORN.items():
+            src = SRC.parent / "worn" / f"{suit}_{sheet}.png"
+            if not src.exists():
+                continue
+            if src not in ims:
+                ims[src] = Image.open(src).convert("RGBA").resize((round(w * cols), round(h * rows)), Image.NEAREST)
+            q = unpaint(cell(ims[src], cols, rows, i), 160)[:h, :w]
+            cut = lab.copy()
+            if suit in HIGH:
+                yy, xx = np.mgrid[:q.shape[0], :q.shape[1]]
+                near = np.zeros_like(cut, bool)
+                for bx in p["boots"]:
+                    near |= (xx > (bx[0] - .06) * w) & (xx < (bx[2] + .06) * w)
+                cut[(cut == 0) & near & (yy > (HIGH[suit] + (.03 if sheet == "walk" else 0)) * h)] = 1
+            wide = np.zeros((h + pad * 2, w + pad * 2, 4), np.uint8)
+            for n, part in enumerate(PARTS):
+                if part not in own:
+                    continue
+                # What no other piece claims belongs to the coat.
+                want = [n] + ([m for m, o in enumerate(PARTS) if o in ("hands", "boots") and o not in own] if part == "body" else [])
+                p2 = wide.copy()
+                p2[pad:pad + h, pad:pad + w] = q
+                p2[pad:pad + h, pad:pad + w, 3] = np.where(np.isin(cut, want), q[..., 3], 0)
+                p2 = shrink(p2[y0:y1 + pad * 2, x0:x1 + pad * 2], k)
+                a = np.asarray(p2)[..., 3] > 0
+                if part in ("body", "boots"):        # a neighbour's trimmings
+                    bits, m = ndimage.label(a, np.ones((3, 3)))
+                    size = ndimage.sum(a, bits, range(m + 1))
+                    a &= size[bits] > size.max() * (.035 if part == "body" else .12)
+                    p2 = np.asarray(p2).copy()
+                    p2[..., 3] = np.where(a, 255, 0)
+                    p2 = Image.fromarray(p2)
+                if a.any():
+                    b = box(a)
+                    worn.append(((name, own[part]), p2.crop(b), (b[0] - round(pad * k), b[1] - round(pad * k))))
+
 # -- things carried -------------------------------------------------------
 THINGS = json.loads((SRC / "things.json").read_text()) if (SRC / "things.json").exists() else {}
 things = {}
@@ -178,7 +250,15 @@ for sheet, spec in THINGS.items():
         continue
     im = Image.open(p).convert("RGBA")
     for i, name in enumerate(spec["names"].split()):
+        if name == "-":
+            continue
         q = clean_all = cell(im, spec["cols"], spec["rows"], i)
+        if spec.get("key"):                          # painted on magenta
+            r, g, b = (q[..., j].astype(int) for j in range(3))
+            q[..., 3] = np.where((r > g * 1.35 + 24) & (b > g * 1.35 + 24) & (abs(r - b) < 90) & (r + b > 190), 0, 255)
+            tiny, m = ndimage.label(q[..., 3] > 0, np.ones((3, 3)))
+            sizes = ndimage.sum(q[..., 3] > 0, tiny, range(m + 1))
+            q[..., 3] = np.where(sizes[tiny] > 60, q[..., 3], 0)
         a = q[..., 3] > 110
         lab, n = ndimage.label(ndimage.binary_dilation(a, iterations=8))
         for j in range(1, n + 1):                    # drop what leaks in from next door
@@ -195,6 +275,28 @@ for sheet, spec in THINGS.items():
         t = shrink(q, px / q.shape[0])
         figs.append(((name,), t, None))
         things[name] = {**spec.get("meta", {}).get(name, {}), **({"tall": spec["tall"][name]} if name in spec.get("tall", {}) else {})}
+
+def pack(rows, name, put):
+    rows.sort(key=lambda f: -f[1].height)
+    W, x, y, tall, at = 2048, 1, 1, 0, []
+    for key, img, b in rows:
+        if x + img.width + 2 > W:
+            x, y, tall = 1, y + tall + 2, 0
+        at.append((x, y))
+        put(key, [x, y, img.width, img.height, int(b[0]), int(b[1])])
+        x, tall = x + img.width + 2, max(tall, img.height)
+    im = Image.new("RGBA", (W, y + tall + 2))
+    for (_, img, _), p in zip(rows, at):
+        im.paste(img, p)
+    im.save(OUT / f"{name}.webp", quality=92, alpha_quality=100, method=6)
+    return im.size
+
+
+if worn:
+    out = {}
+    size = pack(worn, "gear-worn", lambda key, r: out.setdefault(key[0], {}).__setitem__(key[1], r))
+    (OUT / "gear-worn.json").write_text(json.dumps(out, separators=(",", ":"), sort_keys=True) + "\n")
+    print("worn", len({k[0][1] for k in worn}), "items", size, f"{(OUT / 'gear-worn.webp').stat().st_size / 1e6:.2f} MB")
 
 for c, rows in wear.items():
     if not rows:

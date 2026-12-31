@@ -56,6 +56,15 @@ and `gear-<class>.webp` has that class's set (`2`), legend (`3`) and other body
 (`b`, and `2m`/`3m` where the face shows). `scripts/art/pack_gear.py` builds all
 of them from sheets painted over the same eighteen poses.
 
+Everything that is not a class set is in `gear-worn.webp`, by item id: painted over
+the same eighteen poses on a green mannequin, keyed off it, and laid over the
+wearer's own clothes. A closed or hooded helm tucks the hair in (`under`); the few
+in `OPEN` sit on top of it. Held weapons are `u_<item id>`, and the six class
+weapons are `f_<weapon>_<rank>` for ranks 1 to 9. Every weapon is painted point up
+with its cutting edge on the right, which is the side that meets the enemy. A new
+item needs its own painting: `test_nothing_you_can_equip_borrows_another_picture`
+fails without one.
+
 ## Speed
 
 - The ground is painted once per region (`BAKE_FS`, `HD2D._bake`) and only lit

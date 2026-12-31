@@ -1060,7 +1060,7 @@ function showClassPage(spec, { chosen, tree, worn = 'a' }) {
   const pose = async (body) => {
     await loadClass(spec.id); if (!figs || !figs.isConnected) return; figs.innerHTML = '';
     for (const [tier, name] of [['base', 'What you start in'], ['set', spec.signature_set_name || 'Your set'], ['legend', 'A legend']]) {
-      const c = classFigure(spec.id, body, tier, tier === 'base' ? icon : spec.signature_weapon || icon); if (!c) continue; const f = document.createElement('figure'), t = document.createElement('figcaption'); t.textContent = name; f.append(c, t); figs.append(f);
+      const c = classFigure(spec.id, body, tier, tier === 'base' ? spec.starter_icon || 'offhand' : spec.signature_weapon || icon, 290, spec.starter_weapon); if (!c) continue; const f = document.createElement('figure'), t = document.createElement('figcaption'); t.textContent = name; f.append(c, t); figs.append(f);
     }
   };
   void pose(chosen ? worn : 'a'); for (let n = m; n && n !== document.body; n = n.parentElement) n.scrollTop = 0;

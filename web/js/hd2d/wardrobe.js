@@ -36,6 +36,24 @@ export function loadClass(cls) {
   });
   own.set(cls, got); return got;
 }
+/* EVERY OTHER PIECE, EACH ITS OWN PAINTING. gear-worn.webp has each helm, coat,
+ * glove and boot that is not part of a class set, over the same eighteen poses with
+ * nobody inside it. It is laid over whoever is wearing it, in their own clothes, so
+ * no two pieces look alike and no one turns into somebody else. */
+let wornPending = null, own2 = null;
+export function loadWorn() {
+  if (wornPending) return wornPending; if (typeof Image === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(false);
+  wornPending = Promise.all([loadGear(), Promise.resolve().then(() => fetch(BASE + 'gear-worn.json')).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + 'gear-worn.webp'; })]).then(([ok, m, i]) => {
+    if (!ok || !m || !i) return false; for (const pose in m) for (const id in m[pose]) m[pose][id].src = i;
+    own2 = m; worn = ''; if (last) dress(last); return true;
+  });
+  return wornPending;
+}
+const painted = (pose, id) => (own2 && id && own2[pose] && own2[pose][id]) || null;
+/* These sit on the head and leave the hair showing. Everything else covers it. */
+const CLOSED = new Set(['nullbane_helm', 'memoist_visor', 'ward_poison', 'warden_helm']);
+const OPEN = new Set(['testsmith_monocle', 'chrono_crown', 'silent_crown', 'frozen_wick', 'lit_tine']);
 /* Which painting a slot is worn in. The Analyst was painted first and the plain
  * steel, epic and legendary suits are theirs; everybody else has their own, so
  * nobody turns into somebody else by putting on a helmet. */
@@ -54,8 +72,8 @@ function suitOf(tier, cls, body, id = '') {
 let iconPending = null;
 export function loadIcons() {
   if (iconPending) return iconPending; if (typeof Image === 'undefined' || typeof fetch === 'undefined') return Promise.resolve(false);
-  iconPending = Promise.all([Promise.resolve().then(() => fetch(BASE + 'icons.json')).then(r => (r.ok ? r.json() : null)).catch(() => null),
-    new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + 'icons.webp'; })]).then(([m, i]) => { if (m && i) { icons = m; iconSheet = i; } return !!icons; });
+  iconPending = Promise.all([loadWorn(), Promise.resolve().then(() => fetch(BASE + 'icons.json')).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + 'icons.webp'; })]).then(([, m, i]) => { if (m && i) { icons = m; iconSheet = i; } return !!icons; });
   return iconPending;
 }
 const TRINKET = [[/scroll|slate|ledger|quill|tome|codex/, 'scroll'], [/lamp|lantern/, 'lantern'], [/gear|compass|chrono|frame|rivet|hour|whetstone/, 'gear'], [/dart|tine|thorn|tooth|claw|shard/, 'thorn'], [/trophy|sigil|coin|seal|key|plate|bar|tile|corner|medal/, 'trophy'], [/lens|probe|rod|monocle/, 'lens'], [/orb|relic|insight|oracle/, 'orb']];
@@ -65,10 +83,11 @@ export function itemArt(item) {
   if (!item || !meta || !sheet) return null;
   const id = `${item.id || ''} ${item.name || ''}`.toLowerCase(), rare = item.rarity, grade = GRADE[rare] || 0;
   if (item.slot === 'weapon') {
-    const f = item.forge || null, line = Object.keys(LINE).find(k => id.includes(k) || (f && (f.line === k || f.weapon === k))), kind = line || (KIND[item.icon] ? item.icon : 'sword'), g = f && f.tier ? (f.tier >= 7 ? 2 : f.tier >= 4 ? 1 : 0) : grade, t = thing('u_' + item.id) || thing(`${kind}${g}`) || thing(`sword${g}`); return t && { sheet, r: t.r, tilt: Math.PI / 4 };
+    const f = item.forge || null, line = Object.keys(LINE).find(k => id.includes(k) || (f && (f.blade === k || f.line === k || f.weapon === k))), kind = line || (KIND[item.icon] ? item.icon : 'sword'), g = f && f.tier ? (f.tier >= 7 ? 2 : f.tier >= 4 ? 1 : 0) : grade, t = (f && forgedArt(line, f.tier)) || thing('u_' + item.id) || thing(`${kind}${g}`) || thing(`sword${g}`); return t && { sheet, r: t.r, tilt: Math.PI / 4 };
   }
   const part = { head: 'head', chest: 'body', hands: 'hands', feet: 'boots' }[item.slot];
-  if (part) { const pose = meta.poses['down/1'], p = pose && pose.parts, q = p && ((p[suitOf(SUIT[rare] || 'base', (last || {}).sprite || '', (last || {}).body, item.id)] || p.base)[part] || p.base[part]); if (!q) return null; const cut = part === 'body' ? .72 : 1; return { sheet: q.src || sheet, r: [q[0], q[1], q[2], Math.round(q[3] * cut)] }; }
+  if (part) { const o = painted(part === 'head' ? 'ready' : 'down/1', item.id); if (o) return { sheet: o.src, r: part === 'hands' ? [o[0], o[1], Math.round(o[2] * .3), o[3]] : o.slice(0, 4) };
+    const pose = meta.poses['down/1'], p = pose && pose.parts, q = p && ((p[suitOf(SUIT[rare] || 'base', (last || {}).sprite || '', (last || {}).body, item.id)] || p.base)[part] || p.base[part]); if (!q) return null; const cut = part === 'body' ? .72 : 1; return { sheet: q.src || sheet, r: [q[0], q[1], part === 'hands' ? Math.round(q[2] * .3) : q[2], Math.round(q[3] * cut)] }; }
   if (item.slot === 'cloak') { const t = thing((CLOAK[item.id] || 'cloak0') + 'b'); return t && { sheet, r: t.r }; }
   if (item.slot === 'offhand' && thing('u_' + item.id)) return { sheet, r: thing('u_' + item.id).r };
   if (item.slot === 'offhand' && item.icon === 'shield' && !/lens/.test(id)) { const t = thing(`shield${grade}`); return t && { sheet, r: t.r }; }
@@ -81,16 +100,20 @@ export function itemArt(item) {
  * it, the side of it streaming behind when you cannot. */
 const CLOAK = { travellers_cloak: 'cloak0', crimson_mantle: 'cloak1', starfall_cloak: 'cloak2', leafwarden_cloak: 'cloak3', phoenix_mantle: 'cloak4', runebound_shroud: 'cloak5' };
 export const thing = (name) => (meta && meta.things[name]) || null;
+/** A class weapon at one of its nine forge ranks. */
+const forgedArt = (line, tier) => (line && Number.isFinite(tier) ? thing(`f_${line}_${Math.max(1, Math.min(9, tier))}`) : null);
 export const gearSheet = () => sheet;
 
 const SUIT = { UNCOMMON: 'steel', RARE: 'steel', EPIC: 'epic', LEGENDARY: 'legend', MYTHIC: 'legend', ARTIFACT: 'legend' };
 const GRADE = { UNCOMMON: 1, RARE: 1, EPIC: 2, LEGENDARY: 2, MYTHIC: 2, ARTIFACT: 2 };
 /* Length against a 176-pixel hero, where the fist closes (0 is the tip), and
- * the angles a kind of weapon is held at when it differs from a sword. */
+ * the angles a kind of weapon is held at when it differs from a sword. Every
+ * weapon is painted point up with its cutting edge on the right, which is the side
+ * that meets the enemy; `edge` turns it over when it is drawn back past the body. */
 const KIND = {
-  sword: { l: 104, g: .83 }, sabers: { l: 92, g: .82, pair: true }, dagger: { l: 62, g: .82 },
-  axe: { l: 116, g: .6, two: true, a: { ready: -38, strike: 6, guard: -62, victory: -98 } },
-  hammer: { l: 116, g: .6, two: true, a: { ready: -38, strike: 8, guard: -62, victory: -98 } },
+  sword: { l: 104, g: .83 }, sabers: { l: 92, g: .82, pair: true, edge: true }, dagger: { l: 62, g: .82 },
+  axe: { l: 116, g: .6, two: true, a: { ready: -38, strike: 6, guard: -34, victory: -98 } },
+  hammer: { l: 116, g: .6, two: true, a: { ready: -38, strike: 8, guard: -34, victory: -98 } },
   spear: { l: 184, g: .68, two: true, a: { ready: -22, strike: -8, guard: -58, cast: 138, victory: -96 } },
   lance: { l: 176, g: .86, two: true, a: { ready: -18, strike: -6, guard: -56, cast: 138, victory: -96 } },
   staff: { l: 158, g: .6, two: true, a: { ready: -82, strike: -24, guard: -74, cast: -97, hurt: -64, victory: -95 } },
@@ -98,7 +121,7 @@ const KIND = {
   relic: { l: 74, g: .8, a: { ready: -80, strike: -50, guard: -80, cast: -98, hurt: -60, victory: -95 } },
 };
 const LINE = {
-  analysts_calipers: { l: 112, g: .85 }, draft_axe: { ...KIND.axe, l: 122 }, recall_chain: { l: 112, g: .9, a: { ready: 40 } },
+  analysts_calipers: { l: 112, g: .85 }, draft_axe: { ...KIND.axe, l: 122, edge: true }, recall_chain: { l: 112, g: .9, a: { ready: 40 } },
   boundary_maul: { ...KIND.hammer, l: 124 }, toolwrights_spanner: { ...KIND.hammer, l: 112 }, tracing_needle: { l: 118, g: .88 },
 };
 
@@ -128,7 +151,7 @@ SHINE.of = shine;
 
 /** The outfit as ids: everything the pictures depend on and nothing else. */
 export function outfit(look) {
-  const o = look || {}, w = o._weapon || {}, g = o._worn || {}, tier = {};
+  const o = look || {}, w = o._weapon || {}, g = o._worn || {}, tier = {}, smith = ((o._gear || {}).weapon || {}).forge || {};
   for (const p of o._pieces || []) if (p && p.piece) tier[p.piece] = Number(p.at) || 0;
   const plate = (tier.legendary || 0) > 0;
   const suit = (slot) => (plate ? 'legend' : SUIT[g[slot] && g[slot].rarity] || 'base');
@@ -136,11 +159,12 @@ export function outfit(look) {
   const forged = Number.isFinite(w.rung), rung = forged ? w.rung : Math.max(0, names.indexOf(String(w.name || '')));
   // A found weapon is graded by rarity, exactly as its picture in the bag is.
   const grade = forged ? (rung >= 4 ? 2 : rung >= 2 ? 1 : 0) : [0, 1, 1, 2, 2, 2][rung] || 0, line = LINE[w.line] ? w.line : '';
+  const rank = line ? Number(smith.tier) || [1, 2, 4, 6, 8, 9][rung] || 1 : 0;
   const kind = line || (KIND[o.weapon] ? o.weapon : 'sword');
   const uniq = o._held && meta && meta.things['u_' + o._held.id] ? 'u_' + o._held.id : '', off = g.offhand && meta && meta.things['u_' + g.offhand.id] ? 'u_' + g.offhand.id : '';
   const hue = (slot) => (legendOf(g[slot]) || { hue: 0 }).hue;
   const cloak = g.cloak ? CLOAK[g.cloak.id] || 'cloak0' : '';
-  return { uniq, off, cloak, hue: { head: hue('head'), body: hue('chest'), hands: hue('hands'), boots: hue('feet') }, pal: o.palette || '', cls: SIX.includes(o.sprite) ? o.sprite : '', sex: o.body === 'b' ? 'b' : 'a', ids: ['head', 'chest', 'hands', 'feet'].map(k => (g[k] || {}).id || ''), head: suit('head'), body: suit('chest'), hands: suit('hands'), boots: suit('feet'), kind, line, grade,
+  return { rank, uniq, off, cloak, hue: { head: hue('head'), body: hue('chest'), hands: hue('hands'), boots: hue('feet') }, pal: o.palette || '', cls: SIX.includes(o.sprite) ? o.sprite : '', sex: o.body === 'b' ? 'b' : 'a', ids: ['head', 'chest', 'hands', 'feet'].map(k => (g[k] || {}).id || ''), head: suit('head'), body: suit('chest'), hands: suit('hands'), boots: suit('feet'), kind, line, grade,
     shield: o.shieldless || (LINE[kind] || KIND[kind]).two ? -1 : plate ? 2 : g.offhand && g.offhand.icon === 'shield' && !/lens/.test(g.offhand.id) ? GRADE[g.offhand.rarity] || 0 : -1,
     armed: o.weapon !== null && o.unarmed !== true,
     wear: { head: tier.helmet ?? 100, body: tier.chestplate ?? 100, hands: tier.gauntlets ?? 100, boots: tier.boots ?? 100, shield: tier.shield ?? 100 } };
@@ -179,24 +203,43 @@ function battered(r, hurt, turn = 0, suit = '', cloak = '', plain = false, side 
   return c;
 }
 
+/* A head inside a helm: whatever hair would stick out of it is tucked in. An open
+ * helm keeps everything on the side the face looks out of. */
+function under(q, o, face, shut) {
+  const c = canvas(q[0].width, q[0].height), x = c.getContext('2d'); x.drawImage(q[0], 0, 0);
+  const t = canvas(o[2], o[3]), y = t.getContext('2d'); y.drawImage(o.src, o[0], o[1], o[2], o[3], 0, 0, o[2], o[3]);
+  const a = y.getImageData(0, 0, o[2], o[3]).data, d = x.getImageData(0, 0, c.width, c.height), dx = q[1] - o[4], dy = q[2] - o[5], left = !shut && face === 'left', right = !shut && !['down', 'left', 'up'].includes(face), top = new Int16Array(o[2]).fill(9999);
+  for (let i = 0; i < o[2]; i++) for (let v = 0; v < o[3]; v++) if (a[(v * o[2] + i) * 4 + 3] > 40) { top[i] = v; break; }
+  for (let j = 0; j < c.height; j++) {
+    const v = j + dy; if (v >= o[3]) break; let lo = 1e9, hi = -1; if (v >= 0) for (let i = 0; i < o[2]; i++) if (a[(v * o[2] + i) * 4 + 3] > 40) { if (i < lo) lo = i; hi = i; }
+    for (let i = 0; i < c.width; i++) if (i + dx < (left ? 0 : lo) || i + dx > (right ? o[2] : hi) || top[Math.max(0, Math.min(o[2] - 1, i + dx))] > v) d.data[(j * c.width + i) * 4 + 3] = 0;
+  }
+  x.putImageData(d, 0, 0); return c;
+}
+
 /** Dress every pose. Cheap to call: the same outfit is only ever built once. */
 export function dress(look) {
   last = look || {}; if (!meta || !sheet) return false;
-  const f = outfit(last), key = JSON.stringify(f); if (f.cls) void loadClass(f.cls); if (key === worn) return true;
-  const spec = f.line ? LINE[f.line] : KIND[f.kind], art = f.armed ? (f.uniq && thing(f.uniq)) || thing(`${f.kind}${f.grade}`) || thing(`sword${f.grade}`) : null;
+  const f = outfit(last), key = JSON.stringify(f); if (f.cls) void loadClass(f.cls); if (f.ids.some(i => i && !SET[i.split('_')[0]])) void loadWorn(); if (key === worn) return true;
+  const spec = { ...(f.line ? LINE[f.line] : KIND[f.kind]) }; if (f.rank) spec.l += f.rank * 2 - 6;
+  const art = f.armed ? forgedArt(f.line, f.rank) || (f.uniq && thing(f.uniq)) || thing(`${f.kind}${f.grade}`) || thing(`sword${f.grade}`) : null;
   const shield = f.off ? thing(f.off) : f.shield >= 0 ? thing(`shield${f.shield}`) : null, out = {}, cut = {};
   const piece = (pose, part) => {
-    const p = meta.poses[pose].parts, own = suitOf(f[part], f.cls, f.sex, f.ids[PIECE.indexOf(part)]), r = (p[own] || p.base)[part] || p.base[part]; if (!r) return null;
-    const id = own + r.join() + part, theirs = /3m?$/.test(own), turn = f[part] === 'legend' && !(theirs && part === 'head') ? f.hue[part] : 0; return [cut[id] || (cut[id] = battered(r, f[part] === 'base' && (part === 'head' || part === 'hands') ? 0 : Math.max(0, 1 - f.wear[part] / 75), turn, own, part === 'body' ? f.cloak : '', theirs && f[part] === 'epic', (i, j) => { const q = meta.poses[pose], dx = i + r[4] - q.spine[0]; return j > r[3] * .3 && (BEHIND[pose.split('/')[0]] || ((d, w) => d < -w * .1))(dx, q.w); })), r[4], r[5]];
+    const p = meta.poses[pose].parts, id0 = f.ids[PIECE.indexOf(part)], mine = own2 && own2.ready[id0] ? 'base' : f[part], own = suitOf(mine, f.cls, f.sex, f.ids[PIECE.indexOf(part)]), r = (p[own] || p.base)[part] || p.base[part]; if (!r) return null;
+    const id = own + r.join() + part, theirs = /3m?$/.test(own), turn = mine === 'legend' && !(theirs && part === 'head') ? f.hue[part] : 0; return [cut[id] || (cut[id] = battered(r, mine === 'base' && (part === 'head' || part === 'hands') ? 0 : Math.max(0, 1 - f.wear[part] / 75), turn, own, part === 'body' ? f.cloak : '', theirs && mine === 'epic', (i, j) => { const q = meta.poses[pose], dx = i + r[4] - q.spine[0]; return j > r[3] * .3 && (BEHIND[pose.split('/')[0]] || ((d, w) => d < -w * .1))(dx, q.w); })), r[4], r[5]];
   };
   for (const pose in meta.poses) {
     const p = meta.poses[pose], walk = pose.includes('/'), face = pose.split('/')[0], pad = 120;
     const c = canvas(p.w + pad * 2, p.foot + pad), x = c.getContext('2d'), ox = pad, oy = pad, glint = {};
-    const lay = (part) => { const q = piece(pose, part); if (q) x.drawImage(q[0], ox + q[1], oy + q[2]); };
+    const lay = (part) => {
+      const q = piece(pose, part), id = f.ids[PIECE.indexOf(part)], o = painted(pose, id);
+      if (q) x.drawImage(o && part === 'head' && !OPEN.has(id) ? under(q, o, face, CLOSED.has(id)) : q[0], ox + q[1], oy + q[2]);
+      if (o) { const k = id + pose; x.drawImage(cut[k] || (cut[k] = battered(o, Math.max(0, 1 - f.wear[part] / 75))), ox + o[4], oy + o[5]); }
+    };
     // The painting points straight up; `deg` is where the point should go.
     const blade = (hx, hy, deg, g, k = 1) => {
-      if (!art) return; const r = art.r, h = spec.l * k, w = h * r[2] / r[3], a = (deg + 90) * Math.PI / 180;
-      x.save(); x.translate(ox + hx, oy + hy); x.rotate(a); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(sheet, r[0], r[1], r[2], r[3], -w / 2, -h * g, w, h); x.restore();
+      if (!art) return; const r = art.r, back = spec.edge && deg > 90 && face !== 'left', h = spec.l * k, w = h * r[2] / r[3], a = (deg + 90) * Math.PI / 180;
+      x.save(); x.translate(ox + hx, oy + hy); x.rotate(a); if (back) x.scale(-1, 1); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(sheet, r[0], r[1], r[2], r[3], -w / 2, -h * g, w, h); x.restore();
       if (!walk) { glint.hand = [ox + hx, oy + hy]; glint.tip = [ox + hx + Math.sin(a) * h * g, oy + hy - Math.cos(a) * h * g]; }
     };
     const guard = (hx, hy, k = 1) => { if (!shield) return; const r = shield.r, h = 66 * k, w = h * r[2] / r[3]; x.save(); if (f.wear.shield < 60) x.filter = 'brightness(.7) saturate(.6)'; x.imageSmoothingEnabled = true; x.drawImage(sheet, r[0], r[1], r[2], r[3], ox + hx - w / 2, oy + hy - h / 2, w, h); x.restore(); };
@@ -235,12 +278,13 @@ export function dress(look) {
 }
 
 /** One of the six standing ready, in what it starts in, its set, or a legend. */
-export function classFigure(cls, body = 'a', tier = 'base', weapon = 'sword', height = 290) {
+export function classFigure(cls, body = 'a', tier = 'base', weapon = 'sword', height = 290, starter = '') {
   const p = meta && sheet && meta.poses.ready; if (!p) return null; const suit = suitOf({ set: 'steel', legend: 'legend' }[tier] || 'base', cls, body, tier === 'set' ? Object.keys(SET).find(k => SET[k] === cls) + '_' : ''), q = p.parts[suit]; if (!q) return null;
   const pad = 96, c = canvas(p.w + pad * 2, p.foot + pad), x = c.getContext('2d'), lay = (k) => { const r = q[k] || p.parts.base[k]; if (r) x.drawImage(r.src || sheet, r[0], r[1], r[2], r[3], pad + r[4], pad + r[5], r[2], r[3]); };
-  const w = LINE[weapon] || KIND[weapon] ? weapon : 'sword', spec = LINE[w] || KIND[w], t = thing(w + (tier === 'base' ? 0 : tier === 'set' ? 1 : 2));
+  const w = LINE[weapon] || KIND[weapon] ? weapon : 'sword', spec = LINE[w] || KIND[w], off = starter && !KIND[weapon] ? thing('u_' + starter) : null, t = (tier === 'base' ? thing(off ? 'u_rusty_blade' : 'u_' + starter) : forgedArt(w, tier === 'set' ? 6 : 9)) || thing(w + (tier === 'base' ? 0 : tier === 'set' ? 1 : 2));
   const blade = (hx, hy, deg, k = 1) => { if (!t) return; const h = spec.l * k, wide = h * t.r[2] / t.r[3]; x.save(); x.translate(pad + hx, pad + hy); x.rotate((deg + 90) * Math.PI / 180); x.imageSmoothingEnabled = true; x.drawImage(sheet, t.r[0], t.r[1], t.r[2], t.r[3], -wide / 2, -h * spec.g, wide, h); x.restore(); };
   const at = p.weapon, deg = (spec.a && spec.a.ready) ?? at[2]; if (spec.pair && p.shield) blade(p.shield[0], p.shield[1] + 6, deg + 18, .92); lay('body'); lay('boots'); lay('head'); blade(at[0], at[1], deg); lay('hands');
+  if (off && tier === 'base' && p.shield) { const h = 66, wide = h * off.r[2] / off.r[3]; x.imageSmoothingEnabled = true; x.drawImage(sheet, ...off.r, pad + p.shield[0] - wide / 2, pad + p.shield[1] - h / 2, wide, h); }
   c.style.cssText = `height:${height}px;image-rendering:pixelated`; return c;
 }
 
